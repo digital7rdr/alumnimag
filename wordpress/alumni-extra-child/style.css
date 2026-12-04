@@ -1,0 +1,144 @@
+/*
+ Theme Name: Alumni Magazine Extra Child
+ Theme URI: https://readthemissinglink.net
+ Description: Professional child theme for Extra – Alumni Magazine with custom article and category templates
+ Author: Digital7
+ Author URI: https://digital7.ai
+ Template: extra
+ Version: 3.0.0
+ License: GNU General Public License v2 or later
+ License URI: http://www.gnu.org/licenses/gpl-2.0.html
+ Text Domain: alumni-extra-child
+*/
+
+/* ============================================
+   GLOBAL STYLES
+   ============================================ */
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+    background: #f8fafc;
+}
+
+/* Better link colors */
+a {
+    transition: color 0.3s ease;
+}
+
+/* ============================================
+   TYPOGRAPHY
+   ============================================ */
+
+h1, h2, h3, h4, h5, h6 {
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+/* ============================================
+   CARDS & COMPONENTS
+   ============================================ */
+
+/* Generic card styling */
+.alumni-card {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.alumni-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.12);
+}
+
+/* ============================================
+   BUTTONS
+   ============================================ */
+
+.alumni-btn {
+    display: inline-block;
+    padding: 12px 24px;
+    border-radius: 8px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.3s ease;
+    cursor: pointer;
+    border: none;
+}
+
+.alumni-btn-primary {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.alumni-btn-primary:hover {
+    background: #2563eb;
+    color: #fff;
+}
+
+.alumni-btn-outline {
+    background: transparent;
+    border: 2px solid #3b82f6;
+    color: #3b82f6;
+}
+
+.alumni-btn-outline:hover {
+    background: #3b82f6;
+    color: #fff;
+}
+
+/* ============================================
+   BADGES
+   ============================================ */
+
+.alumni-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.alumni-badge-primary {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.alumni-badge-warning {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.alumni-badge-success {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+/* ============================================
+   ANIMATIONS
+   ============================================ */
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fadeIn {
+    animation: fadeIn 0.5s ease forwards;
+}
+
+/* ============================================
+   RESPONSIVE UTILITIES
+   ============================================ */
+
+@media (max-width: 768px) {
+    .hide-mobile {
+        display: none !important;
+    }
+}
+
+@media (min-width: 769px) {
+    .hide-desktop {
+        display: none !important;
+    }
+}

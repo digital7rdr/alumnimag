@@ -23,6 +23,20 @@ t('bullet paragraphs become a list', Html::fixMarkdown('<p>* one</p><p>* two</p>
 t('bullet lines become a list', Html::fixMarkdown('<p>* one<br>* two</p>') === '<ul><li>one</li><li>two</li></ul>');
 t('inline bold and italic', Html::fixMarkdown('<p>a **b** and *c*</p>') === '<p>a <strong>b</strong> and <em>c</em></p>');
 
+// WordPress preparation (fields pulled out of the text, clean body)
+$p = Wp::prepare(['title' => 'Kilimanjaro', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '', 'edited_html' =>
+    '<p><strong>Kilimanjaro</strong></p><p>Sub-title – Seven days to the roof of Africa</p><p>Author: Regi Thomas</p><p>We started at dawn.</p>']);
+t('WP: repeated title, sub-title and Author: lines become fields', $p['subtitle'] === 'Seven days to the roof of Africa' && $p['author'] === 'Regi Thomas' && $p['html'] === '<p>We started at dawn.</p>');
+$p = Wp::prepare(['title' => 'Food notes', 'subtitle' => 'Set by editor', 'author_name' => 'Asha', 'summary' => 'S', 'raw_html' => '', 'edited_html' =>
+    '<p>By the river we cooked fish.</p><p>More.</p>']);
+t('WP: ordinary first sentence starting with "By" is kept', str_starts_with($p['html'], '<p>By the river') && $p['author'] === 'Asha' && $p['subtitle'] === 'Set by editor' && $p['excerpt'] === 'S');
+$p = Wp::prepare(['title' => 'The A.S.K. Model of Leadership', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '', 'edited_html' => '<h2>The A.S.K. Model</h2><p>SUBTITLE: People</p><p>Text</p>']);
+t('WP: top heading kept from an older title is dropped after the title is edited', $p['html'] === '<p>Text</p>' && $p['subtitle'] === 'People');
+$p = Wp::prepare(['title' => 'X', 'subtitle' => '', 'author_name' => 'Asha Paul', 'summary' => '', 'raw_html' => '', 'edited_html' => '<p>By John Mathew</p><p>Text</p>']);
+t('WP: byline naming a different person is left in the text', str_starts_with($p['html'], '<p>By John Mathew</p>') && $p['author'] === 'Asha Paul');
+$p = Wp::prepare(['title' => 'X', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '<p>Just text with **bold**.</p>', 'edited_html' => '']);
+t('WP: raw text used when there is no edited text; excerpt from first paragraph', $p['html'] === '<p>Just text with <strong>bold</strong>.</p>' && $p['excerpt'] === 'Just text with bold.');
+
 // Photo tokens: the AI can never lose a photo
 $tok = Html::imagesToTokens('<p>x</p><p>' . Html::imgTag(5) . '</p><figure>' . Html::imgTag(7) . '<figcaption>c</figcaption></figure>');
 t('photos become tokens', count(array_intersect($tok['ids'], [5, 7])) === 2 && str_contains($tok['html'], '[[IMG:5]]') && str_contains($tok['html'], '<p>[[IMG:7]]</p>'));

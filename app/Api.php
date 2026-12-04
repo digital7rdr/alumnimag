@@ -97,13 +97,15 @@ final class Api
                 $e = Db::one('SELECT * FROM editions WHERE id = ?', [$id]);
                 if (!$e) throw new AppError('Issue not found', 404);
                 $e['articles'] = Db::q("SELECT a.id, a.title, a.author_name, a.status, a.source, a.section_id, a.featured_file_id, a.ai_error, a.ai_queued,
-                    a.wp_post_id, a.updated_at, s.num AS section_num, s.name AS section_name,
+                    a.wp_post_id, a.wp_synced_hash, " . Wp::HASH_SQL . " AS wp_hash_now, a.updated_at, s.num AS section_num, s.name AS section_name,
                     (SELECT COUNT(*) FROM files f WHERE f.article_id = a.id AND f.kind = 'image') AS image_count,
                     (SELECT COUNT(*) FROM reviewers r WHERE r.article_id = a.id) AS reviewer_count,
                     (SELECT COUNT(*) FROM reviewers r WHERE r.article_id = a.id AND r.status = 'approved') AS approved_count,
                     (SELECT COUNT(*) FROM reviewers r WHERE r.article_id = a.id AND r.status = 'changes') AS changes_count,
                     (SELECT MIN(r.due_at) FROM reviewers r WHERE r.article_id = a.id AND r.status = 'sent') AS next_due
                     FROM articles a LEFT JOIN sections s ON s.id = a.section_id WHERE a.edition_id = ? ORDER BY s.num, a.id", [$e['id']]);
+                foreach ($e['articles'] as &$x) $x['wpChanged'] = Wp::changedSinceSent($x);
+                unset($x);
                 $e['submitUrl'] = Config::baseUrl() . '/submit/' . $e['submission_token'];
                 $e['waiting_count'] = (int) Db::val('SELECT COUNT(*) FROM files WHERE edition_id = ? AND folder_id IS NOT NULL AND article_id IS NULL', [$e['id']]);
                 $e['folder_count'] = (int) Db::val('SELECT COUNT(*) FROM folders WHERE edition_id = ?', [$e['id']]);
@@ -169,13 +171,14 @@ final class Api
             // ---------- Articles ----------
             ['GET', '/articles/(\d+)', function ($b, $id) {
                 Ai::recoverStale();
-                $a = Db::one('SELECT a.*, s.name AS section_name, s.num AS section_num, e.name AS edition_name, e.year AS edition_year
+                $a = Db::one('SELECT a.*, ' . Wp::HASH_SQL . ' AS wp_hash_now, s.name AS section_name, s.num AS section_num, e.name AS edition_name, e.year AS edition_year
                     FROM articles a LEFT JOIN sections s ON s.id = a.section_id JOIN editions e ON e.id = a.edition_id WHERE a.id = ?', [$id]);
                 if (!$a) throw new AppError('Article not found', 404);
                 $a['files'] = Db::q('SELECT id, kind, original_name, mime, size, origin, sort_order, wp_media_id, created_at FROM files WHERE article_id = ? ORDER BY kind, sort_order, id', [$a['id']]);
                 $a['versions'] = Db::q('SELECT v.id, v.label, v.title, v.created_at, u.name AS user_name FROM article_versions v LEFT JOIN users u ON u.id = v.user_id WHERE v.article_id = ? ORDER BY v.id DESC', [$a['id']]);
                 $a['reviewers'] = Db::q('SELECT id, person_id, round, name, email, status, sent_at, due_at, reminded_at, responded_at, comments FROM reviewers WHERE article_id = ? ORDER BY round, id', [$a['id']]);
                 $a['activity'] = Db::q('SELECT ac.*, u.name AS user_name FROM activity ac LEFT JOIN users u ON u.id = ac.user_id WHERE ac.article_id = ? ORDER BY ac.id DESC LIMIT 50', [$a['id']]);
+                $a['wpChanged'] = Wp::changedSinceSent($a);
                 Http::json($a);
             }, false],
             ['PUT', '/articles/(\d+)', function ($b, $id) {
@@ -268,6 +271,8 @@ final class Api
                 Http::json(['moved' => count($rows)]);
             }, false],
             ['POST', '/articles/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishDraft((int) $id, self::uid())), true],
+            ['GET', '/articles/(\d+)/wp-preview', fn ($b, $id) => Http::json(Wp::preview((int) $id)), false],
+            ['POST', '/editions/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishEdition((int) $id, self::uid())), true],
             ['DELETE', '/articles/(\d+)', function ($b, $id) {
                 $a = Db::one('SELECT * FROM articles WHERE id = ?', [$id]);
                 if (!$a) throw new AppError('Article not found', 404);

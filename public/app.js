@@ -210,7 +210,7 @@
         ${step(2, 'AI review', `${n('raw')} raw article(s)`, `<button class="btn small" data-pipe="ai" ${ed.articles.some((a) => a.status === 'raw') ? '' : 'disabled'}>AI review all</button>`)}
         ${step(3, 'Reviewers', `${n('edited')} edited · ${n('in_review')} with reviewers`, `<button class="btn small" data-pipe="send" ${n('edited') ? '' : 'disabled'}>Send reviews</button>`)}
         ${step(4, 'Compile', `${n('compiled')} compiled`, `<button class="btn small" data-pipe="compile" ${n('in_review') ? '' : 'disabled'}>Move approved</button>`)}
-        ${step(5, 'WordPress drafts', `${n('published')} sent${me.role === 'admin' ? '' : ' · admin only'}`, '')}
+        ${step(5, 'WordPress drafts', `${n('published')} sent${ed.articles.some((a) => a.wpChanged) ? ` · ${ed.articles.filter((a) => a.wpChanged).length} changed since sent` : ''}${me.role === 'admin' ? '' : ' · admin only'}`, me.role === 'admin' ? `<button class="btn small accent" data-pipe="wp" ${n('compiled') || ed.articles.some((a) => a.wpChanged) ? '' : 'disabled'}>Send to WordPress</button>` : '')}
       </div>
       <div class="tabs"><a href="#/edition/${ed.id}" class="${tab === 'folders' ? 'on' : ''}">Folders</a><a href="#/edition/${ed.id}/board" class="${tab === 'board' ? 'on' : ''}">Pipeline board</a><a href="#/edition/${ed.id}/reviewers" class="${tab === 'reviewers' ? 'on' : ''}">Reviewers</a></div>`;
     const wire = (reload) => {
@@ -226,6 +226,13 @@
         ai: async () => { const r = await api(`/editions/${ed.id}/ai-review-all`, { method: 'POST' }); toast(r.queued ? `${r.queued} article(s) queued for AI review — they are edited one by one and this page updates automatically` : 'No Raw articles to review'); },
         send: async () => { const r = await api(`/editions/${ed.id}/send-reviews`, { method: 'POST' }); toast(r.articles ? `Sent ${r.sent} review email(s) for ${r.articles} article(s)${r.failed.length ? `, ${r.failed.length} failed` : ''}` : 'No AI-edited articles with reviewers yet — add reviewers first', !r.articles || !!r.failed.length); },
         compile: async () => { const r = await api(`/editions/${ed.id}/compile`, { method: 'POST', body: { onlyApproved: true } }); toast(`${r.moved} approved article(s) moved to Compiled`); },
+        wp: async () => {
+          if (!confirm('Send every Compiled article (and drafts changed since they were sent) to WordPress as drafts?')) return;
+          const r = await api(`/editions/${ed.id}/publish`, { method: 'POST' });
+          modal('WordPress drafts', `<p style="margin-top:0">${r.sent.length} draft(s) created or updated${r.unchanged ? `, ${r.unchanged} unchanged draft(s) left as they are` : ''}.</p>
+            ${r.sent.length ? `<ul class="filelist">${r.sent.map((x) => `<li>${esc(x.title)} · post #${x.postId}</li>`).join('')}</ul>` : ''}
+            ${r.failed.length ? `<div class="notes err">${r.failed.map((x) => `<div><strong>${esc(x.title)}</strong>: ${esc(x.error)}</div>`).join('')}</div>` : ''}`);
+        },
       };
       $$('[data-pipe]').forEach((b) => { b.onclick = () => busy(b, async () => { await acts[b.dataset.pipe](); reload(); }); });
     };
@@ -480,7 +487,8 @@
     if (a.status === 'edited') actions.push('<button class="btn primary block" data-act="send">Send to reviewers</button>', '<button class="btn block" data-act="ai">Run AI review again</button>', '<button class="btn block" data-act="to-compiled">Skip review → Compiled</button>', '<button class="btn block" data-act="to-raw">Back to Raw</button>');
     if (a.status === 'in_review') actions.push('<button class="btn primary block" data-act="to-compiled">Move to Compiled</button>', '<button class="btn block" data-act="send">Resend review emails</button>', '<button class="btn block" data-act="to-edited">Back to AI edited</button>');
     if (a.status === 'compiled') actions.push(isAdmin ? '<button class="btn accent block" data-act="publish">Send to WordPress as draft</button>' : '<p class="muted" style="margin:0">An administrator will publish this to WordPress as a draft.</p>', '<button class="btn block" data-act="to-edited">Back to AI edited</button>');
-    if (a.status === 'published') actions.push(`${a.wp_post_id ? `<a class="btn block" target="_blank" href="${esc(a.wp_link || '#')}">View WordPress draft #${a.wp_post_id}</a>` : ''}`, isAdmin ? '<button class="btn block" data-act="publish">Update WordPress draft</button>' : '');
+    if (a.status === 'published') actions.push(a.wpChanged ? '<div class="notes" style="margin:0">Changed since it was last sent to WordPress.</div>' : '', `${a.wp_post_id ? `<a class="btn block" target="_blank" href="${esc(a.wp_link || '#')}">View WordPress draft #${a.wp_post_id}</a>` : ''}`, isAdmin ? `<button class="btn block ${a.wpChanged ? 'accent' : ''}" data-act="publish">Update WordPress draft</button>` : '');
+    if (['edited', 'in_review', 'compiled', 'published'].includes(a.status)) actions.push('<button class="btn block" data-act="wpPreview">Preview for WordPress</button>');
 
     view.innerHTML = `
       <div class="page-head"><div><div class="crumbs"><a href="#/editions">Library</a> / <a href="#/edition/${a.edition_id}">${esc(a.edition_name)}</a></div>
@@ -546,9 +554,28 @@
       'to-compiled': async () => { if (dirty) await save(true); await api(`/articles/${id}/stage`, { method: 'POST', body: { to: 'compiled' } }); toast('Moved to Compiled'); },
       'to-edited': async () => { await api(`/articles/${id}/stage`, { method: 'POST', body: { to: 'edited' } }); toast('Moved back to AI edited'); },
       'to-raw': async () => { if (!confirm('Go back to the original text? The edited version stays under Versions.')) return; await api(`/articles/${id}/stage`, { method: 'POST', body: { to: 'raw' } }); },
-      publish: async () => { if (dirty) await save(true); const r = await api(`/articles/${id}/publish`, { method: 'POST' }); toast(`WordPress draft #${r.postId} ready with ${r.images} photo(s)`); window.open(r.editUrl, '_blank'); },
+      publish: async () => {
+        if (dirty) await save(true);
+        const r = await api(`/articles/${id}/publish`, { method: 'POST' });
+        toast(r.bridge ? `WordPress draft #${r.postId} ready with ${r.images} photo(s)` : `Draft #${r.postId} sent, but subtitle and author were not saved: install the TML bridge plugin in WordPress (see README)`, !r.bridge);
+        window.open(r.editUrl, '_blank');
+      },
+      wpPreview: async () => {
+        if (dirty) await save(true);
+        const p = await api(`/articles/${id}/wp-preview`);
+        const row = (k, v) => `<tr><td class="muted" style="width:150px">${k}</td><td>${v || '<span class="muted">—</span>'}</td></tr>`;
+        modal('Preview for WordPress', `
+          <table class="kv" style="width:100%;font-size:13px;margin-bottom:14px">
+            ${row('Category', esc(p.category || ''))}${row('Edition tag', esc(p.edition || ''))}
+            ${row('Author shown', esc(p.author) + (p.author_role ? ` <span class="muted">· ${esc(p.author_role)}</span>` : '') + (p.batch ? ` <span class="muted">· Batch ${esc(p.batch)}</span>` : ''))}
+            ${row('Subtitle', esc(p.subtitle))}${row('Excerpt', esc(p.excerpt))}
+            ${row('Reading time', `${p.reading_minutes} min (${p.words} words)`)}${row('Template', esc(p.template))}
+          </table>
+          <div class="preview"><h1 style="margin-top:0">${esc(p.title)}</h1>${p.subtitle ? `<p><em>${esc(p.subtitle)}</em></p>` : ''}${p.author ? `<p class="muted">By ${esc(p.author)}</p>` : ''}${p.html}</div>
+          <p class="muted" style="font-size:12px">Lines like "SUBTITLE:" and "By …" at the top are moved into these fields, and leftover ** or # marks are turned into formatting. Your text in the dashboard is not changed.</p>`, { wide: true });
+      },
     };
-    $$('[data-act]').forEach((b) => { b.onclick = () => busy(b, async () => { await act[b.dataset.act](); article(id); }); });
+    $$('[data-act]').forEach((b) => { b.onclick = () => busy(b, async () => { await act[b.dataset.act](); if (b.dataset.act !== 'wpPreview') article(id); }); });
 
     $('#addImg').onclick = () => $('#imgIn').click();
     $('#aiImg').onclick = () => aiImageModal(id, a, { save, isDirty: () => dirty, insert: (fid) => { const r = quill.getSelection(true); quill.insertEmbed(r ? r.index : quill.getLength(), 'image', `/files/${fid}`); dirty = true; } });

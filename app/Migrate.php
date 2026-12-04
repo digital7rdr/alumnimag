@@ -204,6 +204,8 @@ SQL,
         foreach (self::TABLES_V4 as $sql) Db::exec($sql);
         self::addColumn('reviewers', 'person_id', 'INT NULL');
         self::addColumn('reviewers', 'round', 'TINYINT NOT NULL DEFAULT 1');
+        self::addColumn('articles', 'wp_synced_at', 'DATETIME NULL');
+        self::addColumn('articles', 'wp_synced_hash', 'CHAR(40) NULL');
         $len = Db::val("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'files' AND COLUMN_NAME = 'stored_name'");
         if ($len !== null && (int) $len < 700) Db::exec('ALTER TABLE files MODIFY stored_name VARCHAR(700) NOT NULL');
 

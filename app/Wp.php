@@ -86,16 +86,143 @@ final class Wp
         return (string) ob_get_clean();
     }
 
+    /**
+     * Turns an article into what the WordPress templates expect: a clean body plus separate fields.
+     * - "TITLE:", "SUBTITLE:" and "By ..." lines typed at the top of the document become fields (not body text);
+     * - a heading that repeats the title is dropped (the template prints the title);
+     * - leftover Markdown (**bold**, "* " bullets, "# " headings) becomes real formatting;
+     * - editor-only classes and empty paragraphs are removed; H1 in the body becomes H2.
+     * Pure function (no database / network) so it can be previewed and tested.
+     */
+    public static function prepare(array $art): array
+    {
+        $html = Html::fixMarkdown((string) ($art['edited_html'] ?: ($art['raw_html'] ?: '')));
+        $subtitle = trim((string) ($art['subtitle'] ?? ''));
+        $author = trim((string) ($art['author_name'] ?? ''));
+        $role = '';
+        $title = trim((string) ($art['title'] ?? ''));
+        $norm = fn ($t) => preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower(html_entity_decode(strip_tags((string) $t), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $text = fn ($t) => trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(str_replace(['**', '__'], '', (string) $t)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        // Look at the first few blocks only: labels and bylines live at the top of a submission.
+        $html = trim($html);
+        for ($i = 0; $i < 6; $i++) {
+            if (!preg_match('/^\s*<(p|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>\s*/u', $html, $m)) break;
+            $t = $text($m[2]);
+            if ($t === '') { $html = substr($html, strlen($m[0])); continue; }
+            if (preg_match('/^(?:title|headline|heading)\s*[:\-–]\s*(.+)$/iu', $t, $x)) {
+                if ($title === '') $title = $x[1];
+            } elseif (preg_match('/^(?:sub[\s-]?title|sub[\s-]?heading|tagline|strapline)\s*[:\-–]\s*(.+)$/iu', $t, $x)) {
+                if ($subtitle === '') $subtitle = $x[1];
+            } elseif (preg_match('/^(?:by|written by|author|authored by)\s*[:\-–]?\s+(.{2,200})$/iu', $t, $x) && mb_strlen($t) < 220) {
+                $parts = array_map('trim', preg_split('/\s*[,|–—]\s*|\s+-\s+/u', $x[1], 2));
+                if ($author === '' || People::sameName($author, $parts[0]) || str_contains($norm($parts[0]), $norm($author)) || str_contains($norm($author), $norm($parts[0]))) {
+                    if ($author === '' || mb_strlen($parts[0]) > mb_strlen($author)) $author = $parts[0];
+                    $role = $parts[1] ?? '';
+                } else {
+                    break; // a "By ..." line about someone else: keep it in the text
+                }
+            } elseif ($title !== '' && self::sameText($norm($t), $norm($title))) {
+                // the title (or most of it) repeated as the first line
+            } elseif ($i === 0 && ($m[1] === 'h1' || ($m[1] === 'h2' && $title !== '' && min(mb_strlen($norm($t)), mb_strlen($norm($title))) >= 6
+                    && (str_contains($norm($title), $norm($t)) || str_contains($norm($t), $norm($title))))) && mb_strlen($t) < 200) {
+                // a document heading at the very top (the template already prints the article title)
+            } elseif ($subtitle !== '' && $norm($t) === $norm($subtitle)) {
+                // the subtitle repeated
+            } else {
+                break;
+            }
+            $html = substr($html, strlen($m[0]));
+        }
+
+        // Body clean-up for the theme.
+        $html = preg_replace('/<h1(\b[^>]*)>([\s\S]*?)<\/h1>/u', '<h2$1>$2</h2>', $html);
+        $html = preg_replace_callback('/<(h[2-6])(\b[^>]*)>([\s\S]*?)<\/\1>/u', fn ($m) => "<{$m[1]}{$m[2]}>" . preg_replace('/^\s*<(strong|b)>([\s\S]*)<\/\1>\s*$/u', '$2', str_replace(['**', '__'], '', $m[3])) . "</{$m[1]}>", $html);
+        $html = preg_replace('/\sclass="([^"]*)"/u', ' class="$1"', $html);
+        $html = preg_replace_callback('/\sclass="([^"]*)"/u', function ($m) {
+            $keep = [];
+            foreach (preg_split('/\s+/', trim($m[1])) as $c) {
+                if (preg_match('/^ql-align-(center|right|justify)$/', $c, $a)) $keep[] = 'has-text-align-' . $a[1];
+                elseif (!str_starts_with($c, 'ql-') && $c !== '') $keep[] = $c;
+            }
+            return $keep ? ' class="' . implode(' ', $keep) . '"' : '';
+        }, $html);
+        $html = preg_replace('/\s(?:spellcheck|contenteditable|data-(?!file-id)[\w-]+)="[^"]*"/u', '', $html);
+        $html = preg_replace('/<p\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>/u', '', $html);
+        $html = preg_replace('/\n{3,}/', "\n\n", trim($html));
+
+        $words = str_word_count(Html::plainText($html));
+        $excerpt = trim((string) ($art['summary'] ?? ''));
+        if ($excerpt === '' && preg_match('/<p\b[^>]*>([\s\S]*?)<\/p>/u', $html, $m)) {
+            $w = preg_split('/\s+/u', $text($m[1]));
+            $excerpt = implode(' ', array_slice($w, 0, 40)) . (count($w) > 40 ? '…' : '');
+        }
+        return [
+            'title' => $text($title), 'subtitle' => $text($subtitle), 'author' => $text($author), 'author_role' => $text($role),
+            'html' => $html, 'excerpt' => $excerpt, 'words' => $words, 'reading_minutes' => max(1, (int) round($words / 200)),
+        ];
+    }
+
+    /** Same text, or one contains the other and they are of similar length (an edited/shortened title). */
+    private static function sameText(string $a, string $b): bool
+    {
+        if ($a === $b) return true;
+        $la = mb_strlen($a);
+        $lb = mb_strlen($b);
+        if (min($la, $lb) < 6 || min($la, $lb) / max($la, $lb) < 0.6) return false;
+        return str_contains($a, $b) || str_contains($b, $a);
+    }
+
+    /** What would be sent, without sending it: used by the dashboard's "Preview for WordPress". */
+    public static function preview(int $articleId): array
+    {
+        $art = self::article($articleId);
+        $p = self::prepare($art);
+        $p['html'] = preg_replace_callback('/<img\b[^>]*\bdata-file-id="(\d+)"[^>]*>/', fn ($m) => '<img src="/files/' . (int) $m[1] . '" alt="">', $p['html']);
+        $p['category'] = $art['wp_category'];
+        $p['edition'] = $art['edition_name'];
+        $p['batch'] = self::authorBatch($p['author']);
+        $p['template'] = $art['section_num'] ? sprintf('single-section-%02d.php (if your theme has it), otherwise single.php', $art['section_num']) : 'single.php';
+        $p['changedSinceSent'] = self::changedSinceSent($art);
+        return $p;
+    }
+
+    private static function article(int $articleId): array
+    {
+        $art = Db::one('SELECT a.*, ' . self::HASH_SQL . ' AS wp_hash_now, s.wp_category, s.num AS section_num, s.name AS section_name, e.name AS edition_name, e.year AS edition_year FROM articles a
+            LEFT JOIN sections s ON s.id = a.section_id JOIN editions e ON e.id = a.edition_id WHERE a.id = ?', [$articleId]);
+        if (!$art) throw new AppError('Article not found', 404);
+        return $art;
+    }
+
+    private static function authorBatch(string $author): string
+    {
+        if ($author === '') return '';
+        try { $p = People::matchName($author); } catch (Throwable $e) { return ''; }
+        if (!$p) return '';
+        $a = People::norm($author);
+        $n = People::norm($p['name']);
+        return People::sameName($p['name'], $author) || str_contains($a, $n) || str_contains($n, $a) ? (string) ($p['batch'] ?? '') : '';
+    }
+
+    /** SQL for a fingerprint of everything that goes to WordPress (alias "a" = articles). */
+    public const HASH_SQL = "SHA1(CONCAT_WS('|', a.title, IFNULL(a.subtitle, ''), IFNULL(a.author_name, ''), IFNULL(a.section_id, ''), IFNULL(a.edited_html, ''), IFNULL(a.raw_html, ''), IFNULL(a.summary, ''), IFNULL(a.featured_file_id, '')))";
+
+    /** True when the article was edited after it was last sent to WordPress (needs "wp_hash_now" from HASH_SQL). */
+    public static function changedSinceSent(array $art): bool
+    {
+        return !empty($art['wp_post_id']) && !empty($art['wp_synced_hash']) && isset($art['wp_hash_now']) && $art['wp_hash_now'] !== $art['wp_synced_hash'];
+    }
+
     /** Admin only, Compiled articles only. Always creates or updates a DRAFT. */
     public static function publishDraft(int $articleId, ?int $userId): array
     {
-        $art = Db::one('SELECT a.*, s.wp_category, e.name AS edition_name FROM articles a
-            LEFT JOIN sections s ON s.id = a.section_id JOIN editions e ON e.id = a.edition_id WHERE a.id = ?', [$articleId]);
-        if (!$art) throw new AppError('Article not found', 404);
+        $art = self::article($articleId);
         if (!in_array($art['status'], ['compiled', 'published'], true)) throw new AppError('Only Compiled articles can be sent to WordPress');
         $cfg = self::cfg();
         @set_time_limit(300);
-        $content = $art['edited_html'] ?: ($art['raw_html'] ?: '');
+        $prep = self::prepare($art);
+        $content = $prep['html'];
 
         // 1) Upload every inline image (re-using media already uploaded for this article).
         $ids = array_values(array_unique(Html::imageIdsIn($content)));
@@ -103,15 +230,18 @@ final class Wp
         foreach ($ids as $id) {
             $f = Db::one('SELECT * FROM files WHERE id = ? AND article_id = ?', [$id, $articleId]);
             if (!$f) continue;
-            if ($f['wp_media_id'] && $f['wp_url']) { $urls[$id] = $f['wp_url']; continue; }
-            $media = self::upload($cfg, Storage::read($f['stored_name']), $f['original_name'], $f['mime'], $art['title']);
+            if ($f['wp_media_id'] && $f['wp_url']) { $urls[$id] = [(int) $f['wp_media_id'], $f['wp_url']]; continue; }
+            $media = self::upload($cfg, Storage::read($f['stored_name']), $f['original_name'], $f['mime'], $prep['title']);
             Db::exec('UPDATE files SET wp_media_id = ?, wp_url = ? WHERE id = ?', [$media['id'], $media['source_url'], $id]);
-            $urls[$id] = $media['source_url'];
+            $urls[$id] = [(int) $media['id'], $media['source_url']];
         }
+        $alt = Html::e($prep['title']);
         $body = preg_replace_callback('/<img\b[^>]*\bdata-file-id="(\d+)"[^>]*>/', fn ($m) => isset($urls[(int) $m[1]])
-            ? '<img src="' . Html::e($urls[(int) $m[1]]) . '" alt="' . Html::e($art['title']) . '" class="aligncenter size-large">' : '', $content);
-        $body = preg_replace('/<p>\s*(<img[^>]+>)\s*<\/p>/', '<figure class="wp-block-image aligncenter size-large">$1</figure>', $body);
-        if ($art['subtitle']) $body = '<p class="tml-subtitle"><em>' . Html::e($art['subtitle']) . "</em></p>\n" . $body;
+            ? '<img src="' . Html::e($urls[(int) $m[1]][1]) . '" alt="' . $alt . '" class="wp-image-' . $urls[(int) $m[1]][0] . '">' : '', $content);
+        // Photos on their own line become WordPress image blocks; a following italic/short line becomes the caption.
+        $body = preg_replace('/<p>\s*(<img[^>]+>)\s*<\/p>\s*<p>\s*<em>([^<]{1,200})<\/em>\s*<\/p>/u', '<figure class="wp-block-image aligncenter size-large">$1<figcaption>$2</figcaption></figure>', $body);
+        $body = preg_replace('/<p>\s*(<img[^>]+>)\s*<\/p>/u', '<figure class="wp-block-image aligncenter size-large">$1</figure>', $body);
+        $body = preg_replace('/<figure[^>]*>\s*<\/figure>/u', '', $body);
 
         // 2) Featured image: a separate 1200x600 crop so inline photos keep full quality.
         $featured = 0;
@@ -129,50 +259,74 @@ final class Wp
                     $name = preg_replace('/\.[^.]+$/', '', $name) . '-1200x600.jpg';
                     $mime = 'image/jpeg';
                 }
-                $featured = (int) self::upload($cfg, $data, $name, $mime, $art['title'])['id'];
+                $featured = (int) self::upload($cfg, $data, $name, $mime, $prep['title'])['id'];
                 Db::exec('UPDATE articles SET wp_featured_media = ?, wp_featured_file = ? WHERE id = ?', [$featured, $fid, $articleId]);
             }
         }
 
-        // 3) Category from the section, edition as tag.
+        // 3) Category from the section, edition as tag, the rest as fields the templates read (tml-bridge plugin).
+        $meta = [
+            '_et_pb_use_builder' => 'off', '_et_pb_page_layout' => $cfg['layout'], '_tml_article_id' => (string) $art['id'],
+            '_tml_subtitle' => $prep['subtitle'], '_tml_author' => $prep['author'], '_tml_author_role' => $prep['author_role'],
+            '_tml_author_batch' => self::authorBatch($prep['author']), '_tml_edition' => (string) $art['edition_name'],
+            '_tml_section' => (string) ($art['section_name'] ?? ''), '_tml_section_num' => $art['section_num'] ? sprintf('%02d', $art['section_num']) : '',
+            '_tml_reading_time' => (string) $prep['reading_minutes'],
+        ];
         $payload = [
-            'title' => $art['title'],
+            'title' => $prep['title'] ?: $art['title'],
             'content' => $body,
-            'excerpt' => $art['summary'] ?: '',
+            'excerpt' => $prep['excerpt'],
             'status' => 'draft',
             'categories' => $art['wp_category'] ? [self::term($cfg, 'categories', $art['wp_category'])] : [],
             'tags' => $art['edition_name'] ? [self::term($cfg, 'tags', $art['edition_name'])] : [],
-            // Honoured when the tml-bridge mu-plugin is installed (wordpress/tml-bridge.php).
-            'meta' => ['_et_pb_use_builder' => 'off', '_et_pb_page_layout' => $cfg['layout'], '_tml_article_id' => (string) $art['id']],
+            'meta' => $meta,
         ];
         if ($featured) $payload['featured_media'] = $featured;
 
         // 4) Update the existing draft if it still exists; otherwise create a new one.
         $post = null;
+        $bridge = true;
+        $send = function (string $path, array $data) use ($cfg, &$bridge) {
+            try {
+                return self::call($cfg, 'POST', $path, $data);
+            } catch (WpError $e) {
+                if ($e->getCode() !== 400 || stripos($e->getMessage(), 'meta') === false) throw $e;
+                $bridge = false; // bridge plugin not installed: send without the extra fields
+                unset($data['meta']);
+                return self::call($cfg, 'POST', $path, $data);
+            }
+        };
         if ($art['wp_post_id']) {
             try {
                 $existing = self::call($cfg, 'GET', '/posts/' . $art['wp_post_id'] . '?context=edit');
                 if ($existing && ($existing['status'] ?? '') !== 'trash') {
-                    $post = self::call($cfg, 'POST', '/posts/' . $art['wp_post_id'], ['status' => $existing['status'] === 'publish' ? 'publish' : 'draft'] + $payload);
+                    $post = $send('/posts/' . $art['wp_post_id'], ['status' => in_array($existing['status'], ['publish', 'future', 'pending'], true) ? $existing['status'] : 'draft'] + $payload);
                 }
             } catch (WpError $e) {
                 if (!in_array($e->getCode(), [404, 410], true)) throw $e;
             }
         }
-        if (!$post) {
-            try {
-                $post = self::call($cfg, 'POST', '/posts', $payload);
-            } catch (WpError $e) {
-                if ($e->getCode() !== 400 || stripos($e->getMessage(), 'meta') === false) throw $e;
-                unset($payload['meta']); // bridge plugin not installed
-                $post = self::call($cfg, 'POST', '/posts', $payload);
-            }
-        }
+        if (!$post) $post = $send('/posts', $payload);
 
-        Db::exec("UPDATE articles SET status = 'published', wp_post_id = ?, wp_link = ?, published_at = NOW() WHERE id = ?", [$post['id'], $post['link'] ?? null, $articleId]);
+        Db::exec("UPDATE articles a SET a.status = 'published', a.wp_post_id = ?, a.wp_link = ?, a.published_at = NOW(), a.wp_synced_at = NOW(), a.wp_synced_hash = ? WHERE a.id = ?", [$post['id'], $post['link'] ?? null, $art['wp_hash_now'], $articleId]);
         Folders::afterStageChange($articleId);
-        Activity::log($articleId, (int) $art['edition_id'], $userId, 'wp_draft', "Post {$post['id']} (" . count($ids) . ' images)');
-        return ['postId' => $post['id'], 'editUrl' => $cfg['site'] . '/wp-admin/post.php?post=' . $post['id'] . '&action=edit', 'images' => count($ids)];
+        Activity::log($articleId, (int) $art['edition_id'], $userId, 'wp_draft', "Post {$post['id']} (" . count($ids) . ' images)' . ($bridge ? '' : ' - bridge plugin missing, fields not saved'));
+        return ['postId' => $post['id'], 'editUrl' => $cfg['site'] . '/wp-admin/post.php?post=' . $post['id'] . '&action=edit',
+            'images' => count($ids), 'bridge' => $bridge, 'author' => $prep['author'], 'subtitle' => $prep['subtitle']];
+    }
+
+    /** Sends every Compiled article of an issue, and re-sends drafts changed since they were last sent. */
+    public static function publishEdition(int $editionId, ?int $userId): array
+    {
+        @set_time_limit(900);
+        $rows = Db::q('SELECT a.*, ' . self::HASH_SQL . " AS wp_hash_now FROM articles a WHERE a.edition_id = ? AND a.status IN ('compiled', 'published') ORDER BY a.section_id, a.title", [$editionId]);
+        $done = []; $failed = []; $skipped = 0;
+        foreach ($rows as $a) {
+            if ($a['status'] === 'published' && $a['wp_post_id'] && !self::changedSinceSent($a)) { $skipped++; continue; }
+            try { $r = self::publishDraft((int) $a['id'], $userId); $done[] = ['title' => $a['title'], 'postId' => $r['postId']]; }
+            catch (Throwable $e) { $failed[] = ['title' => $a['title'], 'error' => $e->getMessage()]; }
+        }
+        return ['sent' => $done, 'failed' => $failed, 'unchanged' => $skipped];
     }
 
     public static function test(): array

@@ -119,7 +119,30 @@ Only `public/` is web-facing. `bin/deploy.sh` copies it into the subdomain's web
    and put it in `SMTP_PASS`.
 8. **WordPress** — on an administrator account go to *Users → Profile → Application Passwords*, create one,
    and enter the username and password in *Settings → WordPress*.
-   Copy `wordpress/tml-bridge.php` to `wp-content/mu-plugins/` so drafts get the Divi layout settings.
+   Copy `wordpress/tml-bridge.php` to `wp-content/mu-plugins/` so drafts get the layout settings and the template fields below.
+
+### What goes to WordPress
+
+*Send to WordPress as draft* (one article) or *Send to WordPress* on the issue page (every Compiled article, plus drafts
+edited since they were last sent) creates or updates a **draft** — a post already published stays published.
+*Preview for WordPress* on an article shows exactly what will be sent.
+
+- **Body** – the latest edited text, cleaned for the theme: "TITLE:", "SUBTITLE:" and "By …" lines at the top become fields,
+  a heading repeating the title is dropped, leftover `**` / `*` / `#` Markdown becomes real formatting, photos become image
+  blocks (an italic line under a photo becomes its caption). The text in the dashboard is not changed.
+- **Category** = the section (e.g. `03 Business, Entrepreneurship, & Innovation`), **tag** = the issue, **featured image** =
+  the chosen photo cropped to 1200×600, **excerpt** = the summary (or the first sentence).
+- **Fields** (post meta, needs the bridge plugin): `_tml_subtitle`, `_tml_author`, `_tml_author_role`, `_tml_author_batch`
+  (from People), `_tml_edition`, `_tml_section`, `_tml_section_num`, `_tml_reading_time`, `_tml_article_id`.
+
+Templates: `wordpress/alumni-extra-child/` is the Extra child theme (v3) — the article page shows subtitle, the real
+author (name, role, batch), edition and reading time; section pages show each article's subtitle and author.
+Install by replacing the files of the active child theme (keep a copy of the old ones). The plugin also:
+- shows the article's author instead of the WordPress account wherever the theme prints the author;
+- adds subtitle and byline above the text on themes that do not print them;
+- picks `single-section-09.php` (or `single-<category-slug>.php`) from the theme for a section, when such a file exists —
+  copy `single.php` to `single-section-NN.php` to give one section its own layout;
+- offers `tml_field('subtitle')`, `tml_subtitle()`, `tml_byline()` and `tml_section_color()` for templates.
 9. Open https://drive.readthemissinglink.net, sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`, add editors under *Users*.
 
 ### Updating
