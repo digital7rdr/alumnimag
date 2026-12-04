@@ -248,11 +248,15 @@ final class Api
                 }
             }, false],
             ['POST', '/articles/(\d+)/stage', function ($b, $id) {
-                $moves = ['compiled' => ['edited', 'in_review'], 'edited' => ['in_review', 'compiled'], 'raw' => ['edited']];
+                $moves = ['compiled' => ['edited', 'in_review', 'published'], 'edited' => ['in_review', 'compiled'], 'raw' => ['edited']];
                 $to = (string) ($b['to'] ?? '');
                 $a = Db::one('SELECT * FROM articles WHERE id = ?', [$id]);
                 if (!$a) throw new AppError('Article not found', 404);
                 if (!isset($moves[$to]) || !in_array($a['status'], $moves[$to], true)) throw new AppError("Cannot move from {$a['status']} to $to");
+                if ($a['status'] === 'published') {
+                    if (($_SESSION['user']['role'] ?? '') !== 'admin') throw new AppError('Only an administrator can take an article back from WordPress', 403);
+                    if (!empty($b['forget'])) Wp::forget((int) $a['id']);
+                }
                 if ($to === 'raw' && !$a['raw_html']) throw new AppError('No original text to go back to');
                 Db::exec('UPDATE articles SET status = ? WHERE id = ?', [$to, $a['id']]);
                 Folders::afterStageChange((int) $a['id']);
@@ -273,6 +277,17 @@ final class Api
             ['POST', '/articles/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishDraft((int) $id, self::uid())), true],
             ['GET', '/articles/(\d+)/wp-preview', fn ($b, $id) => Http::json(Wp::preview((int) $id)), false],
             ['POST', '/editions/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishEdition((int) $id, self::uid())), true],
+            ['POST', '/editions/(\d+)/unpublish', function ($b, $id) {
+                // Admin: every article sent to WordPress goes back to Compiled (e.g. after a trial on staging).
+                $rows = Db::q("SELECT id FROM articles WHERE edition_id = ? AND status = 'published'", [$id]);
+                foreach ($rows as $r) {
+                    if (!empty($b['forget'])) Wp::forget((int) $r['id']);
+                    Db::exec("UPDATE articles SET status = 'compiled' WHERE id = ?", [$r['id']]);
+                    Folders::afterStageChange((int) $r['id']);
+                    Activity::log((int) $r['id'], (int) $id, self::uid(), 'stage', 'published -> compiled' . (!empty($b['forget']) ? ' (WordPress link cleared)' : ''));
+                }
+                Http::json(['moved' => count($rows)]);
+            }, true],
             ['DELETE', '/articles/(\d+)', function ($b, $id) {
                 $a = Db::one('SELECT * FROM articles WHERE id = ?', [$id]);
                 if (!$a) throw new AppError('Article not found', 404);

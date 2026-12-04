@@ -80,6 +80,23 @@
   // While AI reviews are queued, nudge the server to work on them (needed when the cron job is not running).
   const kickAi = (ed) => { if (ed.articles.some((a) => +a.ai_queued) && !ed.articles.some((a) => a.status === 'reviewing')) api('/ai/kick', { method: 'POST' }).catch(() => {}); };
 
+  // Asks whether moving back to Compiled should also drop the link to the WordPress draft. Resolves true/false, or null if cancelled.
+  function askForget(question) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; closeModal(); resolve(v); };
+      modal('Back to Compiled', `<p style="margin-top:0">${esc(question)} The WordPress draft is not deleted.</p>
+        <div style="display:grid;grid-template-columns:20px 1fr;gap:10px;align-items:start;margin:14px 0">
+          <input type="checkbox" id="fgt" style="width:18px;height:18px;margin:2px 0 0;padding:0">
+          <div><label for="fgt" style="display:block;margin:0;font-weight:600;cursor:pointer">Forget the WordPress draft</label>
+          <span class="muted" style="font-size:13px">Tick this when the draft was a trial (e.g. on staging) or was deleted: the next send then creates a new draft instead of updating it.</span></div></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="fgtNo">Cancel</button><button class="btn primary" id="fgtYes">Move back</button></div>`);
+      $('#fgtYes').onclick = () => finish($('#fgt').checked);
+      $('#fgtNo').onclick = () => finish(null);
+      $('#modalClose').onclick = () => finish(null);
+    });
+  }
+
   function modal(title, html, { wide = false } = {}) {
     $('#modalClose').onclick = closeModal;
     $('#modalTitle').textContent = title;
@@ -210,7 +227,7 @@
         ${step(2, 'AI review', `${n('raw')} raw article(s)`, `<button class="btn small" data-pipe="ai" ${ed.articles.some((a) => a.status === 'raw') ? '' : 'disabled'}>AI review all</button>`)}
         ${step(3, 'Reviewers', `${n('edited')} edited · ${n('in_review')} with reviewers`, `<button class="btn small" data-pipe="send" ${n('edited') ? '' : 'disabled'}>Send reviews</button>`)}
         ${step(4, 'Compile', `${n('compiled')} compiled`, `<button class="btn small" data-pipe="compile" ${n('in_review') ? '' : 'disabled'}>Move approved</button>`)}
-        ${step(5, 'WordPress drafts', `${n('published')} sent${ed.articles.some((a) => a.wpChanged) ? ` · ${ed.articles.filter((a) => a.wpChanged).length} changed since sent` : ''}${me.role === 'admin' ? '' : ' · admin only'}`, me.role === 'admin' ? `<button class="btn small accent" data-pipe="wp" ${n('compiled') || ed.articles.some((a) => a.wpChanged) ? '' : 'disabled'}>Send to WordPress</button>` : '')}
+        ${step(5, 'WordPress drafts', `${n('published')} sent${ed.articles.some((a) => a.wpChanged) ? ` · ${ed.articles.filter((a) => a.wpChanged).length} changed since sent` : ''}${me.role === 'admin' ? '' : ' · admin only'}`, me.role === 'admin' ? `<button class="btn small accent" data-pipe="wp" ${n('compiled') || ed.articles.some((a) => a.wpChanged) ? '' : 'disabled'}>Send to WordPress</button>${n('published') ? ' <button class="btn small" data-pipe="unwp">Back to Compiled</button>' : ''}` : '')}
       </div>
       <div class="tabs"><a href="#/edition/${ed.id}" class="${tab === 'folders' ? 'on' : ''}">Folders</a><a href="#/edition/${ed.id}/board" class="${tab === 'board' ? 'on' : ''}">Pipeline board</a><a href="#/edition/${ed.id}/reviewers" class="${tab === 'reviewers' ? 'on' : ''}">Reviewers</a></div>`;
     const wire = (reload) => {
@@ -226,6 +243,12 @@
         ai: async () => { const r = await api(`/editions/${ed.id}/ai-review-all`, { method: 'POST' }); toast(r.queued ? `${r.queued} article(s) queued for AI review — they are edited one by one and this page updates automatically` : 'No Raw articles to review'); },
         send: async () => { const r = await api(`/editions/${ed.id}/send-reviews`, { method: 'POST' }); toast(r.articles ? `Sent ${r.sent} review email(s) for ${r.articles} article(s)${r.failed.length ? `, ${r.failed.length} failed` : ''}` : 'No AI-edited articles with reviewers yet — add reviewers first', !r.articles || !!r.failed.length); },
         compile: async () => { const r = await api(`/editions/${ed.id}/compile`, { method: 'POST', body: { onlyApproved: true } }); toast(`${r.moved} approved article(s) moved to Compiled`); },
+        unwp: async () => {
+          const forget = await askForget(`Move all ${n('published')} article(s) sent to WordPress back to Compiled?`);
+          if (forget === null) return;
+          const r = await api(`/editions/${ed.id}/unpublish`, { method: 'POST', body: { forget } });
+          toast(`${r.moved} article(s) back in Compiled`);
+        },
         wp: async () => {
           if (!confirm('Send every Compiled article (and drafts changed since they were sent) to WordPress as drafts?')) return;
           const r = await api(`/editions/${ed.id}/publish`, { method: 'POST' });
@@ -488,6 +511,7 @@
     if (a.status === 'in_review') actions.push('<button class="btn primary block" data-act="to-compiled">Move to Compiled</button>', '<button class="btn block" data-act="send">Resend review emails</button>', '<button class="btn block" data-act="to-edited">Back to AI edited</button>');
     if (a.status === 'compiled') actions.push(isAdmin ? '<button class="btn accent block" data-act="publish">Send to WordPress as draft</button>' : '<p class="muted" style="margin:0">An administrator will publish this to WordPress as a draft.</p>', '<button class="btn block" data-act="to-edited">Back to AI edited</button>');
     if (a.status === 'published') actions.push(a.wpChanged ? '<div class="notes" style="margin:0">Changed since it was last sent to WordPress.</div>' : '', `${a.wp_post_id ? `<a class="btn block" target="_blank" href="${esc(a.wp_link || '#')}">View WordPress draft #${a.wp_post_id}</a>` : ''}`, isAdmin ? `<button class="btn block ${a.wpChanged ? 'accent' : ''}" data-act="publish">Update WordPress draft</button>` : '');
+    if (a.status === 'published' && isAdmin) actions.push('<button class="btn block" data-act="unpublish">Back to Compiled</button>');
     if (['edited', 'in_review', 'compiled', 'published'].includes(a.status)) actions.push('<button class="btn block" data-act="wpPreview">Preview for WordPress</button>');
 
     view.innerHTML = `
@@ -559,6 +583,12 @@
         const r = await api(`/articles/${id}/publish`, { method: 'POST' });
         toast(r.bridge ? `WordPress draft #${r.postId} ready with ${r.images} photo(s)` : `Draft #${r.postId} sent, but subtitle and author were not saved: install the TML bridge plugin in WordPress (see README)`, !r.bridge);
         window.open(r.editUrl, '_blank');
+      },
+      unpublish: async () => {
+        const forget = await askForget(`Move "${a.title}" back to Compiled?`);
+        if (forget === null) return;
+        await api(`/articles/${id}/stage`, { method: 'POST', body: { to: 'compiled', forget } });
+        toast(forget ? 'Back in Compiled. The next send creates a new WordPress draft.' : 'Back in Compiled. The next send updates the same WordPress draft.');
       },
       wpPreview: async () => {
         if (dirty) await save(true);

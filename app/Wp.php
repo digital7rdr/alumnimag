@@ -214,6 +214,13 @@ final class Wp
         return !empty($art['wp_post_id']) && !empty($art['wp_synced_hash']) && isset($art['wp_hash_now']) && $art['wp_hash_now'] !== $art['wp_synced_hash'];
     }
 
+    /** Drops the link to the WordPress post and uploaded media, so the next send creates a new post. */
+    public static function forget(int $articleId): void
+    {
+        Db::exec('UPDATE articles SET wp_post_id = NULL, wp_link = NULL, wp_site = NULL, wp_synced_hash = NULL, wp_featured_media = NULL, wp_featured_file = NULL WHERE id = ?', [$articleId]);
+        Db::exec('UPDATE files SET wp_media_id = NULL, wp_url = NULL WHERE article_id = ?', [$articleId]);
+    }
+
     /** Admin only, Compiled articles only. Always creates or updates a DRAFT. */
     public static function publishDraft(int $articleId, ?int $userId): array
     {
@@ -221,6 +228,11 @@ final class Wp
         if (!in_array($art['status'], ['compiled', 'published'], true)) throw new AppError('Only Compiled articles can be sent to WordPress');
         $cfg = self::cfg();
         @set_time_limit(300);
+        // Sent to a different WordPress site before (e.g. staging, now production): start fresh there.
+        if ($art['wp_post_id'] && ($art['wp_site'] ?? null) !== null && rtrim((string) $art['wp_site'], '/') !== rtrim($cfg['site'], '/')) {
+            self::forget($articleId);
+            $art = self::article($articleId);
+        }
         $prep = self::prepare($art);
         $content = $prep['html'];
 
@@ -308,7 +320,7 @@ final class Wp
         }
         if (!$post) $post = $send('/posts', $payload);
 
-        Db::exec("UPDATE articles a SET a.status = 'published', a.wp_post_id = ?, a.wp_link = ?, a.published_at = NOW(), a.wp_synced_at = NOW(), a.wp_synced_hash = ? WHERE a.id = ?", [$post['id'], $post['link'] ?? null, $art['wp_hash_now'], $articleId]);
+        Db::exec("UPDATE articles a SET a.status = 'published', a.wp_post_id = ?, a.wp_link = ?, a.published_at = NOW(), a.wp_synced_at = NOW(), a.wp_synced_hash = ?, a.wp_site = ? WHERE a.id = ?", [$post['id'], $post['link'] ?? null, $art['wp_hash_now'], $cfg['site'], $articleId]);
         Folders::afterStageChange($articleId);
         Activity::log($articleId, (int) $art['edition_id'], $userId, 'wp_draft', "Post {$post['id']} (" . count($ids) . ' images)' . ($bridge ? '' : ' - bridge plugin missing, fields not saved'));
         return ['postId' => $post['id'], 'editUrl' => $cfg['site'] . '/wp-admin/post.php?post=' . $post['id'] . '&action=edit',

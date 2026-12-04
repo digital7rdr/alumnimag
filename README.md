@@ -126,6 +126,10 @@ Only `public/` is web-facing. `bin/deploy.sh` copies it into the subdomain's web
 *Send to WordPress as draft* (one article) or *Send to WordPress* on the issue page (every Compiled article, plus drafts
 edited since they were last sent) creates or updates a **draft** — a post already published stays published.
 *Preview for WordPress* on an article shows exactly what will be sent.
+*Back to Compiled* (admin, on the article or for the whole issue) takes sent articles back, e.g. after a trial on
+staging. Tick *Forget the WordPress draft* to make the next send create a new draft instead of updating the old one.
+Each article remembers which site it was sent to: after switching Settings › WordPress from staging to production,
+the next send creates a new post on production and never overwrites a post there.
 
 - **Body** – the latest edited text, cleaned for the theme: "TITLE:", "SUBTITLE:" and "By …" lines at the top become fields,
   a heading repeating the title is dropped, leftover `**` / `*` / `#` Markdown becomes real formatting, photos become image
