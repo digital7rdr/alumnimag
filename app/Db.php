@@ -22,6 +22,9 @@ final class Db
             for ($try = 1; ; $try++) {
                 try {
                     self::$pdo = new PDO($dsn, (string) Config::get('DB_USER', ''), (string) Config::get('DB_PASSWORD', ''), $opts);
+                    // Long jobs (sending photos to WordPress, AI calls) leave the connection idle for a while;
+                    // shared hosting closes idle connections quickly, so ask for a longer timeout.
+                    try { self::$pdo->exec('SET SESSION wait_timeout = 900'); } catch (PDOException $e) { /* not allowed: reconnect below handles it */ }
                     break;
                 } catch (PDOException $e) {
                     $transient = preg_match('/\[(2002|2006|2013|1040|1203)\]|Operation not permitted|Too many connections/i', $e->getMessage());
@@ -36,9 +39,25 @@ final class Db
     /** Runs a statement; returns all rows for SELECT-like queries. */
     public static function q(string $sql, array $args = []): array
     {
-        $st = self::pdo()->prepare($sql);
-        $st->execute(array_values($args));
+        $st = self::run($sql, $args);
         return $st->columnCount() ? $st->fetchAll() : [];
+    }
+
+    /** Prepares and runs a statement; if the server dropped an idle connection, reconnects once and retries. */
+    private static function run(string $sql, array $args): PDOStatement
+    {
+        try {
+            $st = self::pdo()->prepare($sql);
+            $st->execute(array_values($args));
+            return $st;
+        } catch (PDOException $e) {
+            $gone = preg_match('/\b(2006|2013)\b|gone away|Lost connection/i', $e->getMessage());
+            if (!$gone || (self::$pdo && self::$pdo->inTransaction())) throw $e;
+            self::$pdo = null;
+            $st = self::pdo()->prepare($sql);
+            $st->execute(array_values($args));
+            return $st;
+        }
     }
 
     public static function one(string $sql, array $args = []): ?array
@@ -56,8 +75,7 @@ final class Db
     /** INSERT/UPDATE/DELETE; returns the insert id (inserts) or affected rows. */
     public static function exec(string $sql, array $args = []): int
     {
-        $st = self::pdo()->prepare($sql);
-        $st->execute(array_values($args));
+        $st = self::run($sql, $args);
         $id = (int) self::pdo()->lastInsertId();
         return stripos(ltrim($sql), 'INSERT') === 0 ? $id : $st->rowCount();
     }

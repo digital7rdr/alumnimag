@@ -250,11 +250,24 @@
           toast(`${r.moved} article(s) back in Compiled`);
         },
         wp: async () => {
-          if (!confirm('Send every Compiled article (and drafts changed since they were sent) to WordPress as drafts?')) return;
-          const r = await api(`/editions/${ed.id}/publish`, { method: 'POST' });
-          modal('WordPress drafts', `<p style="margin-top:0">${r.sent.length} draft(s) created or updated${r.unchanged ? `, ${r.unchanged} unchanged draft(s) left as they are` : ''}.</p>
-            ${r.sent.length ? `<ul class="filelist">${r.sent.map((x) => `<li>${esc(x.title)} · post #${x.postId}</li>`).join('')}</ul>` : ''}
-            ${r.failed.length ? `<div class="notes err">${r.failed.map((x) => `<div><strong>${esc(x.title)}</strong>: ${esc(x.error)}</div>`).join('')}</div>` : ''}`);
+          // One article per request, so a long photo upload never hits the host's time limit.
+          const q = await api(`/editions/${ed.id}/publish-queue`);
+          if (!q.articles.length) { toast(`Nothing to send: ${q.unchanged} draft(s) already up to date`); return; }
+          if (!confirm(`Send ${q.articles.length} article(s) to WordPress as drafts?`)) return;
+          const sent = [], failed = [];
+          modal('Sending to WordPress', '<p id="wpProg" style="margin-top:0"></p><ul class="filelist" id="wpList"></ul>');
+          for (const [i, x] of q.articles.entries()) {
+            $('#wpProg').textContent = `Sending ${i + 1} of ${q.articles.length}: ${x.title}…`;
+            let li;
+            try {
+              const r = await api(`/articles/${x.id}/publish`, { method: 'POST' });
+              sent.push(x); li = `<li>✓ ${esc(x.title)} · post #${r.postId}</li>`;
+            } catch (e) {
+              failed.push(x); li = `<li style="color:#b91c1c">✗ ${esc(x.title)}: ${esc(e.message)}</li>`;
+            }
+            if ($('#wpList')) $('#wpList').insertAdjacentHTML('beforeend', li);
+          }
+          if ($('#wpProg')) $('#wpProg').textContent = `${sent.length} draft(s) created or updated${failed.length ? `, ${failed.length} failed — click Send to WordPress again to retry them` : ''}${q.unchanged ? `; ${q.unchanged} unchanged draft(s) left as they are` : ''}.`;
         },
       };
       $$('[data-pipe]').forEach((b) => { b.onclick = () => busy(b, async () => { await acts[b.dataset.pipe](); reload(); }); });

@@ -277,6 +277,7 @@ final class Api
             ['POST', '/articles/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishDraft((int) $id, self::uid())), true],
             ['GET', '/articles/(\d+)/wp-preview', fn ($b, $id) => Http::json(Wp::preview((int) $id)), false],
             ['POST', '/editions/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishEdition((int) $id, self::uid())), true],
+            ['GET', '/editions/(\d+)/publish-queue', fn ($b, $id) => Http::json(Wp::editionQueue((int) $id)), true],
             ['POST', '/editions/(\d+)/unpublish', function ($b, $id) {
                 // Admin: every article sent to WordPress goes back to Compiled (e.g. after a trial on staging).
                 $rows = Db::q("SELECT id FROM articles WHERE edition_id = ? AND status = 'published'", [$id]);

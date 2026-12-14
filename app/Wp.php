@@ -387,6 +387,18 @@ final class Wp
             'images' => count($ids), 'bridge' => $bridge, 'author' => $prep['author'], 'subtitle' => $prep['subtitle']];
     }
 
+    /** The articles "Send to WordPress" would send: every Compiled one, plus sent drafts edited since. */
+    public static function editionQueue(int $editionId): array
+    {
+        $rows = Db::q('SELECT a.*, ' . self::HASH_SQL . " AS wp_hash_now FROM articles a WHERE a.edition_id = ? AND a.status IN ('compiled', 'published') ORDER BY a.section_id, a.title", [$editionId]);
+        $out = []; $unchanged = 0;
+        foreach ($rows as $a) {
+            if ($a['status'] === 'published' && $a['wp_post_id'] && !self::changedSinceSent($a)) { $unchanged++; continue; }
+            $out[] = ['id' => (int) $a['id'], 'title' => $a['title']];
+        }
+        return ['articles' => $out, 'unchanged' => $unchanged];
+    }
+
     /** Sends every Compiled article of an issue, and re-sends drafts changed since they were last sent. */
     public static function publishEdition(int $editionId, ?int $userId): array
     {
