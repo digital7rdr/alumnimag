@@ -207,6 +207,7 @@ SQL,
         self::addColumn('articles', 'wp_synced_at', 'DATETIME NULL');
         self::addColumn('articles', 'wp_synced_hash', 'CHAR(40) NULL');
         self::addColumn('articles', 'wp_site', 'VARCHAR(255) NULL');
+        self::addColumn('articles', 'wp_featured_size', 'VARCHAR(20) NULL');
         // Posts sent before the site was recorded belong to the site configured now.
         Db::exec("UPDATE articles SET wp_site = TRIM(TRAILING '/' FROM (SELECT v FROM settings WHERE k = 'wp_url')) WHERE wp_post_id IS NOT NULL AND wp_site IS NULL AND EXISTS (SELECT 1 FROM settings WHERE k = 'wp_url' AND v <> '')");
         $len = Db::val("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'files' AND COLUMN_NAME = 'stored_name'");

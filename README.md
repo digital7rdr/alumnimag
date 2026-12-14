@@ -134,8 +134,14 @@ the next send creates a new post on production and never overwrites a post there
 - **Body** – the latest edited text, cleaned for the theme: "TITLE:", "SUBTITLE:" and "By …" lines at the top become fields,
   a heading repeating the title is dropped, leftover `**` / `*` / `#` Markdown becomes real formatting, photos become image
   blocks (an italic line under a photo becomes its caption). The text in the dashboard is not changed.
+- **Layout** – photos become image blocks; two or more photos in a row become a gallery grid that fills every row;
+  the photo used as the featured image is not repeated at the top of the text; the first paragraph becomes the lead
+  (drop cap); "Q:"/"A:" paragraphs get interview styling and verse (short lines) poem styling. The dashboard picks the
+  page layout from the content — `article`, `photo` (photo story), `interview` or `verse` — and sends it as `_tml_layout`.
+- **Featured image** – always exactly 1200 × 600 px (centre crop; tall photos keep the upper part). *Preview for
+  WordPress* shows the crop.
 - **Category** = the section (e.g. `03 Business, Entrepreneurship, & Innovation`), **tag** = the issue, **featured image** =
-  the chosen photo cropped to 1200×600, **excerpt** = the summary (or the first sentence).
+  the chosen photo, **excerpt** = the summary (or the first sentence).
 - **Fields** (post meta, needs the bridge plugin): `_tml_subtitle`, `_tml_author`, `_tml_author_role`, `_tml_author_batch`
   (from People), `_tml_edition`, `_tml_section`, `_tml_section_num`, `_tml_reading_time`, `_tml_article_id`.
 

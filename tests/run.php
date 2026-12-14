@@ -32,10 +32,29 @@ $p = Wp::prepare(['title' => 'Food notes', 'subtitle' => 'Set by editor', 'autho
 t('WP: ordinary first sentence starting with "By" is kept', str_starts_with($p['html'], '<p>By the river') && $p['author'] === 'Asha' && $p['subtitle'] === 'Set by editor' && $p['excerpt'] === 'S');
 $p = Wp::prepare(['title' => 'The A.S.K. Model of Leadership', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '', 'edited_html' => '<h2>The A.S.K. Model</h2><p>SUBTITLE: People</p><p>Text</p>']);
 t('WP: top heading kept from an older title is dropped after the title is edited', $p['html'] === '<p>Text</p>' && $p['subtitle'] === 'People');
+$p = Wp::prepare(['title' => 'X', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '', 'edited_html' => '<p>SUBTITLE: S</p><p><img data-file-id="3"></p><p><img data-file-id="4"></p>']);
+t('WP: photos at the very top are kept', substr_count($p['html'], 'data-file-id') === 2 && $p['subtitle'] === 'S');
 $p = Wp::prepare(['title' => 'X', 'subtitle' => '', 'author_name' => 'Asha Paul', 'summary' => '', 'raw_html' => '', 'edited_html' => '<p>By John Mathew</p><p>Text</p>']);
 t('WP: byline naming a different person is left in the text', str_starts_with($p['html'], '<p>By John Mathew</p>') && $p['author'] === 'Asha Paul');
 $p = Wp::prepare(['title' => 'X', 'subtitle' => '', 'author_name' => '', 'summary' => '', 'raw_html' => '<p>Just text with **bold**.</p>', 'edited_html' => '']);
 t('WP: raw text used when there is no edited text; excerpt from first paragraph', $p['html'] === '<p>Just text with <strong>bold</strong>.</p>' && $p['excerpt'] === 'Just text with bold.');
+
+// WordPress layout: photos, galleries, lead, interview, verse
+$img = fn ($id) => ["https://x.test/$id.jpg", 100 + $id];
+[$h, $l] = Wp::layout('<p><img src="/files/5" data-file-id="5"></p><p>' . str_repeat('Long opening sentence here. ', 8) . '</p><p><img src="/files/6" data-file-id="6"></p><p><em>The team</em></p><p>Next.</p><p><img data-file-id="7"><img data-file-id="8"></p>', $img, 'T', 5);
+t('WP layout: featured photo not repeated at the top', !str_contains($h, '5.jpg'));
+t('WP layout: photo + italic line becomes figure with caption', str_contains($h, '<figure class="wp-block-image size-large"><img src="https://x.test/6.jpg" alt="T" class="wp-image-106" loading="lazy"><figcaption class="wp-element-caption">The team</figcaption></figure>'));
+t('WP layout: two photos together become a 2-column gallery', str_contains($h, '<figure class="tml-gallery columns-2"><figure class="wp-block-image size-large"><img src="https://x.test/7.jpg"'));
+t('WP layout: first long paragraph is the lead', str_contains($h, '<p class="tml-lead">Long opening') && substr_count($h, 'tml-lead') === 1 && $l === 'article');
+[$h, $l] = Wp::layout('<p>Q: How did it start?</p><p>A: By chance.</p><p><strong>Q:</strong> And then?</p><p>A: We grew.</p>', $img, 'T');
+t('WP layout: Q/A paragraphs give the interview layout', $l === 'interview' && substr_count($h, 'class="tml-q"') === 2 && substr_count($h, 'class="tml-a"') === 2);
+[$h, $l] = Wp::layout('<p>The rain falls soft<br>on the old chapel roof<br>we sang there once<br>and the hills replied</p><p>Morning comes<br>the bells again<br>and we are home</p>', $img, 'T');
+t('WP layout: short lines become verse', $l === 'verse' && substr_count($h, 'tml-verse') === 2 && !str_contains($h, 'tml-lead'));
+[$h, $l] = Wp::layout(str_repeat('<p><img data-file-id="9"></p>', 5) . '<p>A few words.</p>', $img, 'T');
+t('WP layout: many photos and little text give the photo layout; 5 photos = 1 wide + 2 x 2', $l === 'photo' && str_contains($h, 'columns-2') && substr_count($h, 'tml-span') === 1);
+$c = Wp::cropTo((function () { $i = imagecreatetruecolor(500, 900); ob_start(); imagejpeg($i); return ob_get_clean(); })(), 1200, 600);
+$sz = getimagesizefromstring($c);
+t('WP featured image is exactly 1200 x 600 (even from a small portrait photo)', $sz[0] === 1200 && $sz[1] === 600);
 
 // Photo tokens: the AI can never lose a photo
 $tok = Html::imagesToTokens('<p>x</p><p>' . Html::imgTag(5) . '</p><figure>' . Html::imgTag(7) . '<figcaption>c</figcaption></figure>');

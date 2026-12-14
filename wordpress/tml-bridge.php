@@ -3,7 +3,7 @@
  * Plugin Name: TML Dashboard Bridge
  * Description: Receives drafts from drive.readthemissinglink.net and fills the theme templates: real author byline, subtitle,
  *              edition, section, reading time, and per-section single templates.
- * Version: 2.0.0
+ * Version: 2.1.0
  * Author: Digital7
  *
  * Install: copy this file to wp-content/mu-plugins/tml-bridge.php (create the mu-plugins folder if needed),
@@ -22,9 +22,9 @@
 
 if (!defined('ABSPATH')) exit;
 if (defined('TML_BRIDGE_LOADED')) return; // installed both as must-use and normal plugin
-define('TML_BRIDGE_LOADED', '2.0.0');
+define('TML_BRIDGE_LOADED', '2.1.0');
 
-const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id');
+const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id', 'layout');
 
 add_action('init', function () {
     $keys = array('_et_pb_use_builder', '_et_pb_page_layout');
@@ -100,6 +100,14 @@ add_filter('the_content', function ($content) {
     return ob_get_clean() . $content;
 }, 5);
 
+// Body classes for styling: tml-layout-photo / -interview / -verse / -article and tml-section-09.
+add_filter('body_class', function ($classes) {
+    if (!is_singular('post')) return $classes;
+    if (($l = tml_field('layout')) !== '') $classes[] = 'tml-layout-' . sanitize_html_class($l);
+    if (($n = tml_field('section_num')) !== '') $classes[] = 'tml-section-' . sanitize_html_class($n);
+    return $classes;
+});
+
 // Per-section single templates.
 add_filter('single_template_hierarchy', function ($templates) {
     $post = get_queried_object();
@@ -120,5 +128,9 @@ add_action('wp_head', function () {
         . ".tml-meta,.tml-byline{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:.95rem;color:#666;margin:0 0 24px}"
         . ".tml-byline strong{color:$c}.tml-reading{color:#888}"
         . ".post-content figure.wp-block-image{margin:28px 0;text-align:center}.post-content figure.wp-block-image img{max-width:100%;height:auto;border-radius:6px}"
-        . ".post-content figcaption{font-size:.9rem;color:#777;margin-top:6px}.has-text-align-center{text-align:center}.has-text-align-right{text-align:right}.has-text-align-justify{text-align:justify}</style>\n";
+        . ".post-content figcaption{font-size:.9rem;color:#777;margin-top:6px}.has-text-align-center{text-align:center}.has-text-align-right{text-align:right}.has-text-align-justify{text-align:justify}"
+        . ".tml-gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:28px 0}.tml-gallery.columns-2{grid-template-columns:repeat(2,1fr)}"
+        . ".tml-gallery>figure{margin:0!important;width:auto!important}.tml-gallery>figure.tml-span{grid-column:1/-1}.tml-gallery>figure img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}"
+        . "p.tml-lead{font-size:1.15em}p.tml-q{font-weight:600}p.tml-q strong,p.tml-a strong{color:$c}p.tml-verse{font-style:italic;text-align:center;line-height:2}"
+        . "@media(max-width:600px){.tml-gallery{grid-template-columns:repeat(2,1fr)}}</style>\n";
 });

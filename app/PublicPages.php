@@ -27,6 +27,17 @@ final class PublicPages
             Http::sendFile($f);
             return true;
         }
+        if ($method === 'GET' && preg_match('#^/files/(\d+)/featured$#', $path, $m)) {
+            // The exact 1200 x 600 crop that becomes the WordPress featured image.
+            if (empty($_SESSION['user'])) { http_response_code(401); echo 'Sign in required'; return true; }
+            session_write_close();
+            $f = Db::one('SELECT * FROM files WHERE id = ?', [$m[1]]);
+            if (!$f) { http_response_code(404); echo 'Not found'; return true; }
+            header('Content-Type: image/jpeg');
+            header('Cache-Control: private, max-age=300');
+            echo Wp::cropTo(Storage::read($f['stored_name']), 1200, 600);
+            return true;
+        }
         if (preg_match('#^/submit/([a-f0-9]{16,64})$#', $path, $m)) {
             session_write_close();
             $method === 'POST' ? self::submitPost($m[1]) : self::submitForm($m[1]);

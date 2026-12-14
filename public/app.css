@@ -219,3 +219,19 @@ tr:last-child td { border-bottom: 0; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .secp .chips .badge { margin: 0 4px 4px 0; }
 @media (max-width: 900px) { .grid3 { grid-template-columns: 1fr; } }
+
+/* "Preview for WordPress": a light version of the article layout */
+.tml-preview figure { margin: 18px 0; }
+.tml-preview figure img { width: 100%; height: auto; border-radius: 6px; display: block; }
+.tml-preview figcaption { font-size: 12px; color: #6b7280; margin-top: 6px; padding-left: 8px; border-left: 2px solid #c7d2fe; }
+.tml-preview .tml-gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tml-preview .tml-gallery.columns-2 { grid-template-columns: repeat(2, 1fr); }
+.tml-preview .tml-gallery > figure { margin: 0; }
+.tml-preview .tml-gallery > figure img { aspect-ratio: 4 / 3; object-fit: cover; }
+.tml-preview p.tml-lead { font-size: 1.12em; }
+.tml-preview p.tml-lead::first-letter { float: left; font-size: 3.2em; line-height: .85; margin: 4px 6px 0 0; font-weight: 700; color: #2563eb; }
+.tml-preview p.tml-q { font-weight: 600; margin-top: 1.4em; }
+.tml-preview p.tml-a { padding-left: 12px; border-left: 2px solid #e5e7eb; }
+.tml-preview p.tml-verse { font-style: italic; text-align: center; line-height: 1.9; }
+.tml-preview .tml-gallery > figure.tml-span { grid-column: 1 / -1; }
+.tml-preview .tml-gallery > figure.tml-span img { aspect-ratio: 2 / 1; }

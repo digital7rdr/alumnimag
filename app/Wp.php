@@ -11,7 +11,6 @@ final class Wp
             'base' => rtrim($s['wp_url'], '/') . '/wp-json/wp/v2',
             'auth' => 'Authorization: Basic ' . base64_encode($s['wp_user'] . ':' . preg_replace('/\s+/', '', $s['wp_app_password'])),
             'layout' => $s['wp_layout'],
-            'crop' => $s['crop_featured'] === '1',
             'site' => rtrim($s['wp_url'], '/'),
         ];
     }
@@ -80,7 +79,8 @@ final class Wp
         $cw = (int) round($w / $scale);
         $ch = (int) round($h / $scale);
         $dst = imagecreatetruecolor($w, $h);
-        imagecopyresampled($dst, $src, 0, 0, (int) (($sw - $cw) / 2), (int) (($sh - $ch) / 2), $w, $h, $cw, $ch);
+        $y = $sh > $sw ? (int) (($sh - $ch) * 0.3) : (int) (($sh - $ch) / 2); // tall photos: keep the upper part, where faces usually are
+        imagecopyresampled($dst, $src, 0, 0, (int) (($sw - $cw) / 2), $y, $w, $h, $cw, $ch);
         ob_start();
         imagejpeg($dst, null, 88);
         return (string) ob_get_clean();
@@ -109,7 +109,11 @@ final class Wp
         for ($i = 0; $i < 6; $i++) {
             if (!preg_match('/^\s*<(p|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>\s*/u', $html, $m)) break;
             $t = $text($m[2]);
-            if ($t === '') { $html = substr($html, strlen($m[0])); continue; }
+            if ($t === '') {
+                if (stripos($m[2], '<img') !== false) break; // a photo: the text starts here
+                $html = substr($html, strlen($m[0]));
+                continue;
+            }
             if (preg_match('/^(?:title|headline|heading)\s*[:\-–]\s*(.+)$/iu', $t, $x)) {
                 if ($title === '') $title = $x[1];
             } elseif (preg_match('/^(?:sub[\s-]?title|sub[\s-]?heading|tagline|strapline)\s*[:\-–]\s*(.+)$/iu', $t, $x)) {
@@ -163,6 +167,73 @@ final class Wp
         ];
     }
 
+    /**
+     * Lays the body out for the theme, based on what the article contains:
+     * - a photo that only repeats the featured image at the very top is left out (the template shows it big);
+     * - each photo becomes an image block; a short italic line right under it becomes its caption;
+     * - two or more photos in a row become a gallery grid;
+     * - the first real paragraph becomes the lead (larger, with a drop cap in the theme);
+     * - "Q:" / "A:" paragraphs are marked for interview styling, verse (many short lines) for poem styling,
+     *   quotations in <blockquote> become quote blocks.
+     * Returns [html, layout] where layout is article | photo | interview | verse (saved as _tml_layout).
+     * $img(id) returns [src, wpMediaId|null] or null to drop the photo.
+     */
+    public static function layout(string $html, callable $img, string $title, int $featuredFid = 0): array
+    {
+        $alt = Html::e($title);
+        // Several photos in one paragraph: one paragraph per photo.
+        $html = preg_replace_callback('/<p>((?:\s*<img\b[^>]*>\s*){2,})<\/p>/u', fn ($m) => preg_replace('/\s*(<img\b[^>]*>)\s*/u', '<p>$1</p>', $m[1]), $html);
+        // The featured photo repeated as the first thing in the text.
+        if ($featuredFid && preg_match('/^\s*<p>\s*<img\b[^>]*\bdata-file-id="' . $featuredFid . '"[^>]*>\s*<\/p>\s*(?!<p>\s*<em>)/u', $html, $m)) {
+            $html = substr($html, strlen($m[0]));
+        }
+        $photos = 0;
+        $html = preg_replace_callback('/<img\b[^>]*\bdata-file-id="(\d+)"[^>]*>/u', function ($m) use ($img, $alt, &$photos) {
+            $r = $img((int) $m[1]);
+            if (!$r) return '';
+            $photos++;
+            return '<img src="' . Html::e($r[0]) . '" alt="' . $alt . '"' . ($r[1] ? ' class="wp-image-' . (int) $r[1] . '"' : '') . ' loading="lazy">';
+        }, $html);
+        $fig = fn ($imgTag, $cap = '') => '<figure class="wp-block-image size-large">' . $imgTag . ($cap !== '' ? '<figcaption class="wp-element-caption">' . $cap . '</figcaption>' : '') . '</figure>';
+        $html = preg_replace_callback('/<p>\s*(<img[^>]+>)\s*<\/p>\s*<p>\s*<em>([^<]{1,220})<\/em>\s*<\/p>/u', fn ($m) => $fig($m[1], $m[2]), $html);
+        $html = preg_replace_callback('/<p>\s*(<img[^>]+>)\s*<\/p>/u', fn ($m) => $fig($m[1]), $html);
+        $html = preg_replace('/<figure[^>]*>\s*<\/figure>/u', '', $html);
+        // Runs of photos -> gallery.
+        $html = preg_replace_callback('/(?:<figure class="wp-block-image size-large">(?:(?!<\/figure>).)*<\/figure>\s*){2,}/su', function ($m) {
+            preg_match_all('/<figure class="wp-block-image size-large">(?:(?!<\/figure>).)*<\/figure>/su', $m[0], $f);
+            $n = count($f[0]);
+            // Fill every row: 3 or 2 across; if neither fits, the first photo runs full width above the rest.
+            $first = $n % 3 !== 0 && $n % 2 !== 0;
+            $rest = $first ? $n - 1 : $n;
+            $cols = $rest % 3 === 0 && $rest !== 0 ? 3 : 2;
+            if ($first) $f[0][0] = str_replace('<figure class="wp-block-image size-large">', '<figure class="wp-block-image size-large tml-span">', $f[0][0]);
+            return '<figure class="tml-gallery columns-' . $cols . '">' . implode('', $f[0]) . '</figure>';
+        }, $html);
+        // Quotes, interviews, verse.
+        $html = preg_replace('/<blockquote>/u', '<blockquote class="wp-block-quote">', $html);
+        $qa = 0;
+        $html = preg_replace_callback('/<p>\s*(?:<strong>)?\s*(Q|A|Question|Answer)\s*[:.\-–]\s*(?:<\/strong>)?/u', function ($m) use (&$qa) {
+            $qa++;
+            return '<p class="' . (in_array($m[1], ['Q', 'Question'], true) ? 'tml-q' : 'tml-a') . '"><strong>' . $m[1] . ':</strong> ';
+        }, $html);
+        $verse = 0;
+        $html = preg_replace_callback('/<p>((?:(?!<\/?p\b).)*?)<\/p>/su', function ($m) use (&$verse) {
+            $lines = preg_split('/<br\s*\/?>/u', $m[1]);
+            if (count($lines) < 3) return $m[0];
+            $avg = array_sum(array_map(fn ($l) => mb_strlen(trim(strip_tags($l))), $lines)) / count($lines);
+            if ($avg > 60) return $m[0];
+            $verse++;
+            return '<p class="tml-verse">' . $m[1] . '</p>';
+        }, $html);
+        // Lead paragraph: the first ordinary paragraph of a reasonable length.
+        $html = preg_replace_callback('/<p>((?:(?!<\/p>).){120,}?)<\/p>/su', fn ($m) => '<p class="tml-lead">' . $m[1] . '</p>', $html, 1);
+
+        $words = str_word_count(Html::plainText($html));
+        $layout = $qa >= 4 ? 'interview' : ($verse >= 1 && $words < 600 && $verse * 2 >= substr_count($html, '<p') ? 'verse' : ($photos >= 4 && $words <= 60 * $photos ? 'photo' : 'article'));
+        if ($layout === 'verse') $html = str_replace('<p class="tml-lead">', '<p>', $html);
+        return [trim($html), $layout];
+    }
+
     /** Same text, or one contains the other and they are of similar length (an edited/shortened title). */
     private static function sameText(string $a, string $b): bool
     {
@@ -178,7 +249,8 @@ final class Wp
     {
         $art = self::article($articleId);
         $p = self::prepare($art);
-        $p['html'] = preg_replace_callback('/<img\b[^>]*\bdata-file-id="(\d+)"[^>]*>/', fn ($m) => '<img src="/files/' . (int) $m[1] . '" alt="">', $p['html']);
+        [$p['html'], $p['layout']] = self::layout($p['html'], fn ($id) => ['/files/' . $id, null], $p['title'], (int) ($art['featured_file_id'] ?: (Html::imageIdsIn($p['html'])[0] ?? 0)));
+        $p['featured'] = ($fid = (int) ($art['featured_file_id'] ?: (Html::imageIdsIn((string) ($art['edited_html'] ?: $art['raw_html']))[0] ?? 0))) ? '/files/' . $fid . '/featured' : null;
         $p['category'] = $art['wp_category'];
         $p['edition'] = $art['edition_name'];
         $p['batch'] = self::authorBatch($p['author']);
@@ -217,7 +289,7 @@ final class Wp
     /** Drops the link to the WordPress post and uploaded media, so the next send creates a new post. */
     public static function forget(int $articleId): void
     {
-        Db::exec('UPDATE articles SET wp_post_id = NULL, wp_link = NULL, wp_site = NULL, wp_synced_hash = NULL, wp_featured_media = NULL, wp_featured_file = NULL WHERE id = ?', [$articleId]);
+        Db::exec('UPDATE articles SET wp_post_id = NULL, wp_link = NULL, wp_site = NULL, wp_synced_hash = NULL, wp_featured_media = NULL, wp_featured_file = NULL, wp_featured_size = NULL WHERE id = ?', [$articleId]);
         Db::exec('UPDATE files SET wp_media_id = NULL, wp_url = NULL WHERE article_id = ?', [$articleId]);
     }
 
@@ -247,32 +319,20 @@ final class Wp
             Db::exec('UPDATE files SET wp_media_id = ?, wp_url = ? WHERE id = ?', [$media['id'], $media['source_url'], $id]);
             $urls[$id] = [(int) $media['id'], $media['source_url']];
         }
-        $alt = Html::e($prep['title']);
-        $body = preg_replace_callback('/<img\b[^>]*\bdata-file-id="(\d+)"[^>]*>/', fn ($m) => isset($urls[(int) $m[1]])
-            ? '<img src="' . Html::e($urls[(int) $m[1]][1]) . '" alt="' . $alt . '" class="wp-image-' . $urls[(int) $m[1]][0] . '">' : '', $content);
-        // Photos on their own line become WordPress image blocks; a following italic/short line becomes the caption.
-        $body = preg_replace('/<p>\s*(<img[^>]+>)\s*<\/p>\s*<p>\s*<em>([^<]{1,200})<\/em>\s*<\/p>/u', '<figure class="wp-block-image aligncenter size-large">$1<figcaption>$2</figcaption></figure>', $body);
-        $body = preg_replace('/<p>\s*(<img[^>]+>)\s*<\/p>/u', '<figure class="wp-block-image aligncenter size-large">$1</figure>', $body);
-        $body = preg_replace('/<figure[^>]*>\s*<\/figure>/u', '', $body);
-
-        // 2) Featured image: a separate 1200x600 crop so inline photos keep full quality.
-        $featured = 0;
         $fid = (int) ($art['featured_file_id'] ?: ($ids[0] ?? 0));
-        if ($fid && (int) $art['wp_featured_file'] === $fid && $art['wp_featured_media']) {
+        [$body, $layout] = self::layout($content, fn ($id) => isset($urls[$id]) ? [$urls[$id][1], $urls[$id][0]] : null, $prep['title'], $fid);
+
+        // 2) Featured image: always exactly 1200 x 600 (a separate crop, so inline photos keep full quality).
+        $featured = 0;
+        if ($fid && (int) $art['wp_featured_file'] === $fid && ($art['wp_featured_size'] ?? '') === '1200x600' && $art['wp_featured_media']) {
             $featured = (int) $art['wp_featured_media'];
         } elseif ($fid) {
             $f = Db::one('SELECT * FROM files WHERE id = ?', [$fid]);
             if ($f) {
-                $data = Storage::read($f['stored_name']);
-                $name = $f['original_name'];
-                $mime = $f['mime'];
-                if ($cfg['crop']) {
-                    $data = self::cropTo($data, 1200, 600);
-                    $name = preg_replace('/\.[^.]+$/', '', $name) . '-1200x600.jpg';
-                    $mime = 'image/jpeg';
-                }
-                $featured = (int) self::upload($cfg, $data, $name, $mime, $prep['title'])['id'];
-                Db::exec('UPDATE articles SET wp_featured_media = ?, wp_featured_file = ? WHERE id = ?', [$featured, $fid, $articleId]);
+                $data = self::cropTo(Storage::read($f['stored_name']), 1200, 600);
+                $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', preg_replace('/\.[^.]+$/', '', $f['original_name'])) . '-featured-1200x600.jpg';
+                $featured = (int) self::upload($cfg, $data, $name, 'image/jpeg', $prep['title'])['id'];
+                Db::exec("UPDATE articles SET wp_featured_media = ?, wp_featured_file = ?, wp_featured_size = '1200x600' WHERE id = ?", [$featured, $fid, $articleId]);
             }
         }
 
@@ -282,7 +342,7 @@ final class Wp
             '_tml_subtitle' => $prep['subtitle'], '_tml_author' => $prep['author'], '_tml_author_role' => $prep['author_role'],
             '_tml_author_batch' => self::authorBatch($prep['author']), '_tml_edition' => (string) $art['edition_name'],
             '_tml_section' => (string) ($art['section_name'] ?? ''), '_tml_section_num' => $art['section_num'] ? sprintf('%02d', $art['section_num']) : '',
-            '_tml_reading_time' => (string) $prep['reading_minutes'],
+            '_tml_reading_time' => (string) $prep['reading_minutes'], '_tml_layout' => $layout,
         ];
         $payload = [
             'title' => $prep['title'] ?: $art['title'],
