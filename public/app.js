@@ -80,6 +80,51 @@
   // While AI reviews are queued, nudge the server to work on them (needed when the cron job is not running).
   const kickAi = (ed) => { if (ed.articles.some((a) => +a.ai_queued) && !ed.articles.some((a) => a.status === 'reviewing')) api('/ai/kick', { method: 'POST' }).catch(() => {}); };
 
+  // Table of contents page for an issue: reorder articles within sections, then create/update the WordPress page.
+  async function tocEditor(editionId) {
+    let toc = await api(`/editions/${editionId}/toc`);
+    const entry = (no, it, movable) => `<li class="toc-row" data-id="${it.id}">
+        <span class="toc-no">${no}</span>
+        <span class="toc-txt"><strong>${esc(it.title)}</strong>${it.author ? ` <span class="muted">${esc(it.author)}${it.batch ? ` (${esc(it.batch)})` : ''}</span>` : ''}
+          ${it.sentHere ? '' : '<span class="tag warn" title="Send it to WordPress first so the entry can link to it">not on WordPress yet</span>'}</span>
+        ${movable ? '<span class="toc-move"><button class="btn tiny" data-up title="Move up">↑</button><button class="btn tiny" data-down title="Move down">↓</button></span>' : ''}
+      </li>`;
+    const render = () => {
+      const secs = toc.sections.filter((s) => s.items.length);
+      $('#tocBody').innerHTML = `
+        ${toc.foreword ? `<ol class="toc-list">${entry('0', toc.foreword, false)}</ol>` : '<p class="muted" style="font-size:12px;margin:0 0 8px">No Foreword: an article without a section whose title starts with "Foreword" or "Editorial" is listed as 0.</p>'}
+        ${secs.map((sec) => `<div class="toc-sec"><div class="toc-head">${sec.num !== null ? `${sec.num}. ` : ''}${esc(sec.name)}</div>
+          <ol class="toc-list">${sec.items.map((it, i) => entry(sec.num !== null ? `${sec.num}.${i + 1}` : '–', it, sec.items.length > 1)).join('')}</ol></div>`).join('')}`;
+      $$('#tocBody [data-up], #tocBody [data-down]').forEach((b) => {
+        b.onclick = () => {
+          const id = +b.closest('.toc-row').dataset.id;
+          const sec = toc.sections.find((x) => x.items.some((it) => it.id === id));
+          const i = sec.items.findIndex((it) => it.id === id), j = i + (b.hasAttribute('data-up') ? -1 : 1);
+          if (j < 0 || j >= sec.items.length) return;
+          [sec.items[i], sec.items[j]] = [sec.items[j], sec.items[i]];
+          render();
+        };
+      });
+    };
+    modal(`Table of contents · ${esc(toc.edition)}`, `
+      <p class="muted" style="margin-top:0;font-size:13px">WordPress page <strong>${esc(toc.title)}</strong> (address …/${esc(toc.slug)}/). Use ↑ ↓ to set the order within a section.
+        ${toc.page ? `It exists already${toc.page.link ? ` — <a href="${esc(toc.page.link)}" target="_blank">open it</a>` : ''}; sending updates it.` : 'Sending creates it as a draft.'}</p>
+      <div id="tocBody" class="toc"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button class="btn" id="tocSave">Save order</button>
+        <button class="btn primary" id="tocSend">${toc.page ? 'Update' : 'Create'} TOC page on WordPress</button>
+      </div>`, { wide: true });
+    render();
+    const order = () => toc.sections.flatMap((x) => x.items.map((it) => it.id));
+    $('#tocSave').onclick = () => busy($('#tocSave'), async () => { toc = await api(`/editions/${editionId}/toc`, { method: 'POST', body: { order: order() } }); render(); toast('Order saved'); });
+    $('#tocSend').onclick = () => busy($('#tocSend'), async () => {
+      const r = await api(`/editions/${editionId}/toc`, { method: 'POST', body: { order: order(), send: true } });
+      toast(`Table of contents page ${r.status === 'publish' ? 'updated (it is live)' : 'saved as a draft'}${r.notLinked.length ? ` — ${r.notLinked.length} entr${r.notLinked.length === 1 ? 'y has' : 'ies have'} no link yet` : ''}`, !!r.notLinked.length);
+      window.open(r.editUrl, '_blank');
+      toc = await api(`/editions/${editionId}/toc`); render();
+    });
+  }
+
   // Asks whether moving back to Compiled should also drop the link to the WordPress draft. Resolves true/false, or null if cancelled.
   function askForget(question) {
     return new Promise((resolve) => {
@@ -227,7 +272,7 @@
         ${step(2, 'AI review', `${n('raw')} raw article(s)`, `<button class="btn small" data-pipe="ai" ${ed.articles.some((a) => a.status === 'raw') ? '' : 'disabled'}>AI review all</button>`)}
         ${step(3, 'Reviewers', `${n('edited')} edited · ${n('in_review')} with reviewers`, `<button class="btn small" data-pipe="send" ${n('edited') ? '' : 'disabled'}>Send reviews</button>`)}
         ${step(4, 'Compile', `${n('compiled')} compiled`, `<button class="btn small" data-pipe="compile" ${n('in_review') ? '' : 'disabled'}>Move approved</button>`)}
-        ${step(5, 'WordPress drafts', `${n('published')} sent${ed.articles.some((a) => a.wpChanged) ? ` · ${ed.articles.filter((a) => a.wpChanged).length} changed since sent` : ''}${me.role === 'admin' ? '' : ' · admin only'}`, me.role === 'admin' ? `<button class="btn small accent" data-pipe="wp" ${n('compiled') || ed.articles.some((a) => a.wpChanged) ? '' : 'disabled'}>Send to WordPress</button>${n('published') ? ' <button class="btn small" data-pipe="unwp">Back to Compiled</button>' : ''}` : '')}
+        ${step(5, 'WordPress drafts', `${n('published')} sent${ed.articles.some((a) => a.wpChanged) ? ` · ${ed.articles.filter((a) => a.wpChanged).length} changed since sent` : ''}${me.role === 'admin' ? '' : ' · admin only'}`, me.role === 'admin' ? `<button class="btn small accent" data-pipe="wp" ${n('compiled') || ed.articles.some((a) => a.wpChanged) ? '' : 'disabled'}>Send to WordPress</button>${n('published') ? ' <button class="btn small" data-pipe="unwp">Back to Compiled</button>' : ''}${n('published') + n('compiled') ? ' <button class="btn small" data-pipe="toc">Table of contents</button>' : ''}` : '')}
       </div>
       <div class="tabs"><a href="#/edition/${ed.id}" class="${tab === 'folders' ? 'on' : ''}">Folders</a><a href="#/edition/${ed.id}/board" class="${tab === 'board' ? 'on' : ''}">Pipeline board</a><a href="#/edition/${ed.id}/reviewers" class="${tab === 'reviewers' ? 'on' : ''}">Reviewers</a></div>`;
     const wire = (reload) => {
@@ -243,6 +288,7 @@
         ai: async () => { const r = await api(`/editions/${ed.id}/ai-review-all`, { method: 'POST' }); toast(r.queued ? `${r.queued} article(s) queued for AI review — they are edited one by one and this page updates automatically` : 'No Raw articles to review'); },
         send: async () => { const r = await api(`/editions/${ed.id}/send-reviews`, { method: 'POST' }); toast(r.articles ? `Sent ${r.sent} review email(s) for ${r.articles} article(s)${r.failed.length ? `, ${r.failed.length} failed` : ''}` : 'No AI-edited articles with reviewers yet — add reviewers first', !r.articles || !!r.failed.length); },
         compile: async () => { const r = await api(`/editions/${ed.id}/compile`, { method: 'POST', body: { onlyApproved: true } }); toast(`${r.moved} approved article(s) moved to Compiled`); },
+        toc: () => tocEditor(ed.id),
         unwp: async () => {
           const forget = await askForget(`Move all ${n('published')} article(s) sent to WordPress back to Compiled?`);
           if (forget === null) return;

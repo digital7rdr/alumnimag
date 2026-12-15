@@ -278,6 +278,11 @@ final class Api
             ['GET', '/articles/(\d+)/wp-preview', fn ($b, $id) => Http::json(Wp::preview((int) $id)), false],
             ['POST', '/editions/(\d+)/publish', fn ($b, $id) => Http::json(Wp::publishEdition((int) $id, self::uid())), true],
             ['GET', '/editions/(\d+)/publish-queue', fn ($b, $id) => Http::json(Wp::editionQueue((int) $id)), true],
+            ['GET', '/editions/(\d+)/toc', fn ($b, $id) => Http::json(Wp::tocData((int) $id)), false],
+            ['POST', '/editions/(\d+)/toc', function ($b, $id) {
+                if (isset($b['order']) && is_array($b['order'])) Wp::saveTocOrder((int) $id, $b['order']);
+                Http::json(!empty($b['send']) ? Wp::publishToc((int) $id, self::uid()) : Wp::tocData((int) $id));
+            }, true],
             ['POST', '/editions/(\d+)/unpublish', function ($b, $id) {
                 // Admin: every article sent to WordPress goes back to Compiled (e.g. after a trial on staging).
                 $rows = Db::q("SELECT id FROM articles WHERE edition_id = ? AND status = 'published'", [$id]);

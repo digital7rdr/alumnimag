@@ -53,6 +53,36 @@ final class Wp
         }
     }
 
+    /**
+     * The issue's own category under a section, as the site does it: "02 Vox Populi" -> "Vox Populi November, 2026".
+     * Found by name under that parent, created if missing. Returns [id, link].
+     */
+    private static function issueCategory(array $cfg, string $sectionCategory, string $edition): array
+    {
+        $parent = self::term($cfg, 'categories', $sectionCategory);
+        $name = trim(preg_replace('/^\d+\s+/', '', $sectionCategory)) . ' ' . preg_replace('/\s+(\d{4})$/', ', $1', trim($edition));
+        $norm = fn ($x) => preg_replace('/\s+/', ' ', mb_strtolower(self::decode($x)));
+        foreach ((array) self::call($cfg, 'GET', '/categories?per_page=100&parent=' . $parent) as $t) {
+            if ($norm($t['name'] ?? '') === $norm($name)) return [(int) $t['id'], $t['link'] ?? null];
+        }
+        try {
+            $t = self::call($cfg, 'POST', '/categories', ['name' => $name, 'parent' => $parent]);
+            return [(int) $t['id'], $t['link'] ?? null];
+        } catch (WpError $e) {
+            if ($e->wpCode === 'term_exists' && !empty($e->wpData['term_id'])) {
+                $t = self::call($cfg, 'GET', '/categories/' . (int) $e->wpData['term_id']);
+                return [(int) $t['id'], $t['link'] ?? null];
+            }
+            throw $e;
+        }
+    }
+
+    /** Foreword / Editorial articles have no section; on the site they live under "00 Foreword". */
+    public static function isForeword(array $art): bool
+    {
+        return empty($art['section_id']) && preg_match("/^\s*(foreword|editorial|editor'?s? note|from the editor)/i", (string) $art['title']) === 1;
+    }
+
     private static function upload(array $cfg, string $data, string $filename, string $mime, string $title): array
     {
         $media = self::call($cfg, 'POST', '/media', null, $data, [
@@ -344,12 +374,19 @@ final class Wp
             '_tml_section' => (string) ($art['section_name'] ?? ''), '_tml_section_num' => $art['section_num'] ? sprintf('%02d', $art['section_num']) : '',
             '_tml_reading_time' => (string) $prep['reading_minutes'], '_tml_layout' => $layout,
         ];
+        // Section category plus the issue's own sub-category ("Vox Populi November, 2026"), as the site files posts.
+        $sectionCat = $art['wp_category'] ?: (self::isForeword($art) ? '00 Foreword' : null);
+        $cats = [];
+        if ($sectionCat) {
+            $cats[] = self::term($cfg, 'categories', $sectionCat);
+            if ($art['edition_name']) $cats[] = self::issueCategory($cfg, $sectionCat, $art['edition_name'])[0];
+        }
         $payload = [
             'title' => $prep['title'] ?: $art['title'],
             'content' => $body,
             'excerpt' => $prep['excerpt'],
             'status' => 'draft',
-            'categories' => $art['wp_category'] ? [self::term($cfg, 'categories', $art['wp_category'])] : [],
+            'categories' => $cats,
             'tags' => $art['edition_name'] ? [self::term($cfg, 'tags', $art['edition_name'])] : [],
             'meta' => $meta,
         ];
@@ -397,6 +434,118 @@ final class Wp
             $out[] = ['id' => (int) $a['id'], 'title' => $a['title']];
         }
         return ['articles' => $out, 'unchanged' => $unchanged];
+    }
+
+    // ---------------------------------------------------------------- Table of contents page
+
+    /**
+     * The issue's table of contents: a Foreword (an article without a section whose title starts with
+     * Foreword / Editorial / Editor's note) as 0, then each section with its articles, numbered 1.1, 1.2, ...
+     * Only articles that are Compiled or already sent to WordPress are listed; the order can be changed (toc_order).
+     */
+    public static function tocData(int $editionId): array
+    {
+        $ed = Db::one('SELECT * FROM editions WHERE id = ?', [$editionId]);
+        if (!$ed) throw new AppError('Issue not found', 404);
+        $rows = Db::q("SELECT a.*, s.num AS section_num, s.name AS section_name, s.wp_category FROM articles a LEFT JOIN sections s ON s.id = a.section_id
+            WHERE a.edition_id = ? AND a.status IN ('compiled', 'published') ORDER BY s.num IS NULL, s.num, a.toc_order IS NULL, a.toc_order, a.id", [$editionId]);
+        $sections = [];
+        $foreword = null;
+        foreach ($rows as $a) {
+            $prep = self::prepare($a);
+            $item = [
+                'id' => (int) $a['id'], 'title' => $prep['title'] ?: $a['title'], 'author' => $prep['author'],
+                'batch' => self::authorBatch($prep['author']), 'link' => $a['wp_link'], 'sent' => (bool) $a['wp_post_id'],
+                'sentHere' => (bool) $a['wp_post_id'] && rtrim((string) ($a['wp_site'] ?? ''), '/') === rtrim((string) Settings::get('wp_url'), '/'),
+            ];
+            if (!$a['section_id']) {
+                if (!$foreword && self::isForeword($a)) { $foreword = $item; continue; }
+                $sections['none']['items'][] = $item;
+                $sections['none'] += ['num' => null, 'name' => 'No section yet', 'category' => null];
+                continue;
+            }
+            $k = (int) $a['section_num'];
+            // Show the name as WordPress shows it ("02 Vox Populi" -> "Vox Populi"), not the dashboard's spelling.
+            $label = $a['wp_category'] ? trim(preg_replace('/^\d+\s+/', '', $a['wp_category'])) : $a['section_name'];
+            $sections[$k] ??= ['num' => $k, 'name' => $label ?: $a['section_name'], 'category' => $a['wp_category'], 'items' => []];
+            $sections[$k]['items'][] = $item;
+        }
+        return [
+            'edition' => $ed['name'], 'title' => 'Table Of Contents ' . str_replace(' ', '-', trim($ed['name'])),
+            'slug' => 'table-of-contents_' . trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($ed['name'])), '-'),
+            'foreword' => $foreword, 'sections' => array_values($sections),
+            'page' => $ed['wp_toc_page_id'] && rtrim((string) $ed['wp_toc_site'], '/') === rtrim((string) Settings::get('wp_url'), '/') ? ['id' => (int) $ed['wp_toc_page_id'], 'link' => $ed['wp_toc_link']] : null,
+        ];
+    }
+
+    /** Saves the order (article ids, top to bottom) chosen in the dashboard. */
+    public static function saveTocOrder(int $editionId, array $ids): void
+    {
+        foreach (array_values($ids) as $i => $id) Db::exec('UPDATE articles SET toc_order = ? WHERE id = ? AND edition_id = ?', [$i + 1, (int) $id, $editionId]);
+    }
+
+    /**
+     * HTML for the page, in the same shape as the site's earlier TOC pages:
+     *   Foreword by Name (batch)
+     *   1. Section                      (links to the issue's section page, e.g. "Vox Populi November, 2026")
+     *      1.1 Title by Author (batch)  (title links to the post)
+     */
+    public static function tocHtml(array $toc, array $catLinks = []): string
+    {
+        $e = fn ($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+        $a = fn ($text, $href) => $href ? '<a href="' . $e($href) . '">' . $e($text) . '</a>' : $e($text);
+        $by = fn ($it) => $it['author'] !== '' ? ' <span class="tml-toc-by">by ' . $e($it['author']) . ($it['batch'] !== '' ? ' <span class="tml-toc-batch">(' . $e($it['batch']) . ')</span>' : '') . '</span>' : '';
+        $out = '<div class="tml-toc">';
+        if ($toc['foreword']) {
+            $f = $toc['foreword'];
+            $out .= '<p class="tml-toc-foreword"><span class="tml-toc-title">' . $a('Foreword', $catLinks['00 Foreword'] ?? $f['link']) . '</span>' . $by($f) . '</p>';
+        }
+        foreach ($toc['sections'] as $s) {
+            if ($s['num'] === null || !$s['items']) continue;
+            $out .= '<div class="tml-toc-section" data-section="' . sprintf('%02d', $s['num']) . '">'
+                . '<p class="tml-toc-heading"><span class="tml-toc-num">' . (int) $s['num'] . '.</span> ' . $a($s['name'], $catLinks[$s['category']] ?? null) . '</p>';
+            foreach (array_values($s['items']) as $i => $it) {
+                $out .= '<p class="tml-toc-item"><span class="tml-toc-no">' . (int) $s['num'] . '.' . ($i + 1) . '</span> '
+                    . '<span class="tml-toc-title">' . $a($it['title'], $it['link']) . '</span>' . $by($it) . '</p>';
+            }
+            $out .= '</div>';
+        }
+        return $out . '</div>';
+    }
+
+    /** Creates or updates the issue's table-of-contents PAGE on WordPress, as a draft unless it is already published. */
+    public static function publishToc(int $editionId, ?int $userId): array
+    {
+        $cfg = self::cfg();
+        $toc = self::tocData($editionId);
+        $catLinks = [];
+        $cats = array_filter(array_map(fn ($x) => $x['items'] && $x['num'] !== null ? $x['category'] : null, $toc['sections']));
+        if ($toc['foreword']) $cats[] = '00 Foreword';
+        foreach ($cats as $c) {
+            try { $catLinks[$c] = self::issueCategory($cfg, $c, $toc['edition'])[1]; }
+            catch (WpError $e) { /* heading without a link */ }
+        }
+        $payload = ['title' => $toc['title'], 'slug' => $toc['slug'], 'content' => self::tocHtml($toc, $catLinks)];
+        $page = null;
+        if ($toc['page']) {
+            try {
+                $old = self::call($cfg, 'GET', '/pages/' . $toc['page']['id'] . '?context=edit');
+                if (($old['status'] ?? '') !== 'trash') $page = self::call($cfg, 'POST', '/pages/' . $toc['page']['id'], $payload);
+            } catch (WpError $e) {
+                if (!in_array($e->getCode(), [404, 410], true)) throw $e;
+            }
+        }
+        if (!$page) {
+            // A page with this address may already exist (made by hand): update it rather than making a second one.
+            $same = self::call($cfg, 'GET', '/pages?context=edit&status=publish,draft,pending,private&slug=' . rawurlencode($toc['slug']));
+            $page = $same ? self::call($cfg, 'POST', '/pages/' . (int) $same[0]['id'], $payload) : self::call($cfg, 'POST', '/pages', $payload + ['status' => 'draft']);
+        }
+        Db::exec('UPDATE editions SET wp_toc_page_id = ?, wp_toc_site = ?, wp_toc_link = ? WHERE id = ?', [$page['id'], $cfg['site'], $page['link'] ?? null, $editionId]);
+        Activity::log(null, $editionId, $userId, 'wp_toc', "Table of contents page {$page['id']}");
+        $missing = [];
+        foreach ($toc['sections'] as $s) foreach ($s['items'] as $it) if (!$it['sentHere']) $missing[] = $it['title'];
+        return ['pageId' => $page['id'], 'status' => $page['status'] ?? 'draft', 'link' => $page['link'] ?? null,
+            'editUrl' => $cfg['site'] . '/wp-admin/post.php?post=' . $page['id'] . '&action=edit', 'notLinked' => $missing];
     }
 
     /** Sends every Compiled article of an issue, and re-sends drafts changed since they were last sent. */

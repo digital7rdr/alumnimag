@@ -3,7 +3,7 @@
  * Plugin Name: TML Dashboard Bridge
  * Description: Receives drafts from drive.readthemissinglink.net and fills the theme templates: real author byline, subtitle,
  *              edition, section, reading time, and per-section single templates.
- * Version: 2.1.0
+ * Version: 2.2.0
  * Author: Digital7
  *
  * Install: copy this file to wp-content/mu-plugins/tml-bridge.php (create the mu-plugins folder if needed),
@@ -22,7 +22,7 @@
 
 if (!defined('ABSPATH')) exit;
 if (defined('TML_BRIDGE_LOADED')) return; // installed both as must-use and normal plugin
-define('TML_BRIDGE_LOADED', '2.1.0');
+define('TML_BRIDGE_LOADED', '2.2.0');
 
 const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id', 'layout');
 
@@ -119,6 +119,31 @@ add_filter('single_template_hierarchy', function ($templates) {
     if ($num !== '') $extra[] = "single-section-$num.php";
     if ($cats) $extra[] = 'single-' . $cats[0]->slug . '.php';
     return array_merge($extra, $templates);
+});
+
+// Table-of-contents pages made by the dashboard (content wrapped in <div class="tml-toc">).
+add_action('wp_head', function () {
+    if (!is_page()) return;
+    $post = get_queried_object();
+    if (!$post || strpos((string) $post->post_content, 'class="tml-toc"') === false) return;
+    $colors = array('#059669', '#7c3aed', '#2563eb', '#0d9488', '#dc2626', '#ea580c', '#db2777', '#9333ea', '#0891b2', '#ca8a04', '#4f46e5');
+    // Same look as the earlier TOC pages (the theme's serif text, blue links, indented entries), tidied up:
+    // aligned numbers, quieter "by" lines, a thin coloured rule per section, hover underline.
+    $css = '.tml-toc{max-width:860px;font-size:18px;line-height:1.7;color:#111}'
+        . '.tml-toc p{margin:0;padding:0}'
+        . '.tml-toc a{color:#3366ff;text-decoration:none}.tml-toc a:hover{text-decoration:underline;text-underline-offset:3px}'
+        . '.tml-toc-foreword{padding:6px 0 18px !important;margin-bottom:6px !important;border-bottom:1px solid #eceef2}'
+        . '.tml-toc-foreword .tml-toc-title a{font-weight:600}'
+        . '.tml-toc-section{padding:16px 0 10px;border-bottom:1px solid #eceef2}'
+        . '.tml-toc-section:last-child{border-bottom:0}'
+        . '.tml-toc-heading{font-size:1.12em;font-weight:600;margin-bottom:6px !important;padding-left:12px !important;border-left:3px solid var(--c,#3366ff)}'
+        . '.tml-toc-heading .tml-toc-num{color:#111;margin-right:2px}'
+        . '.tml-toc-item{position:relative;padding:7px 0 7px 88px !important}'
+        . '.tml-toc-no{position:absolute;left:40px;top:7px;color:#555;font-variant-numeric:tabular-nums}'
+        . '.tml-toc-by{color:#444}.tml-toc-batch{white-space:nowrap}'
+        . '@media(max-width:600px){.tml-toc{font-size:16.5px}.tml-toc-item{padding-left:44px !important}.tml-toc-no{left:4px}}';
+    foreach ($colors as $i => $c) $css .= sprintf('.tml-toc-section[data-section="%02d"]{--c:%s}', $i + 1, $c);
+    echo '<style>' . $css . "</style>\n";
 });
 
 add_action('wp_head', function () {

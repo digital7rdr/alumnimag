@@ -235,3 +235,14 @@ tr:last-child td { border-bottom: 0; }
 .tml-preview p.tml-verse { font-style: italic; text-align: center; line-height: 1.9; }
 .tml-preview .tml-gallery > figure.tml-span { grid-column: 1 / -1; }
 .tml-preview .tml-gallery > figure.tml-span img { aspect-ratio: 2 / 1; }
+
+/* Table of contents editor */
+.toc .toc-sec { margin-top: 12px; }
+.toc .toc-head { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #374151; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
+.toc .toc-list { list-style: none; margin: 0; padding: 0; }
+.toc .toc-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid #f3f4f6; font-size: 13px; }
+.toc .toc-no { width: 34px; flex: none; color: #6b7280; font-variant-numeric: tabular-nums; }
+.toc .toc-txt { flex: 1; min-width: 0; }
+.toc .toc-move { display: flex; gap: 4px; flex: none; }
+.btn.tiny { padding: 2px 8px; font-size: 12px; line-height: 1.4; min-height: 0; }
+.tag.warn { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 10px; font-size: 11px; background: #fef3c7; color: #92400e; }

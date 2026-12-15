@@ -145,6 +145,17 @@ the next send creates a new post on production and never overwrites a post there
 - **Fields** (post meta, needs the bridge plugin): `_tml_subtitle`, `_tml_author`, `_tml_author_role`, `_tml_author_batch`
   (from People), `_tml_edition`, `_tml_section`, `_tml_section_num`, `_tml_reading_time`, `_tml_article_id`.
 
+### Table of contents page
+
+On the issue page, *Table of contents* (admin) lists the issue's Compiled and sent articles by section, numbered
+1.1, 1.2 … in the same shape as the site's earlier TOC pages ("Foreword by …", "1. Section", "1.1 Title by Author
+(batch)"). The Foreword is an article without a section whose title starts with "Foreword" or "Editorial"; it is
+filed under 00 Foreword. Like the site's earlier issues, each post is also filed in the issue's own sub-category
+("Vox Populi November, 2026", created if missing), and the TOC headings link to those. Use ↑ ↓ to set the order within a section, then *Create TOC page on WordPress*: it makes
+the page `Table Of Contents November-2026` at `/table-of-contents_november-2026/` as a draft (or updates it, also one
+made by hand with that address). Entries link to their posts, headings to the section pages; send articles first so
+every entry has a link, and update the TOC page again after adding articles. Styling comes from the bridge plugin.
+
 Templates: `wordpress/alumni-extra-child/` is the Extra child theme (v3) — the article page shows subtitle, the real
 author (name, role, batch), edition and reading time; section pages show each article's subtitle and author.
 Install by replacing the files of the active child theme (keep a copy of the old ones). The plugin also:

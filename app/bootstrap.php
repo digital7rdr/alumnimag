@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('SCHEMA_VERSION', 7);
+define('SCHEMA_VERSION', 8);
 
 spl_autoload_register(function (string $class): void {
     $map = [
