@@ -763,6 +763,7 @@
           <label>Site URL<input id="wp_url" value="${esc(s.wp_url)}"></label>
           <label>Username<input id="wp_user" value="${esc(s.wp_user)}"></label>
           <label>Application password<input id="wp_app_password" value="${esc(s.wp_app_password)}" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx"></label>
+          <label><input type="checkbox" id="wp_divi" ${s.wp_divi === '1' ? 'checked' : ''} style="display:inline;width:auto;margin-right:6px">Build posts with the Divi Builder (text and image modules, editable with "Edit With Divi")</label>
           <label>Article layout<select id="wp_layout">${[['et_full_width_page', 'Full width'], ['et_no_sidebar', 'No sidebar'], ['et_right_sidebar', 'Right sidebar'], ['et_left_sidebar', 'Left sidebar']].map(([v, l]) => `<option value="${v}" ${s.wp_layout === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <p class="muted" style="margin:6px 0 0;font-size:12px">The featured image is always sent as exactly 1200 × 600 px (centre crop; tall photos keep the upper part).</p>
           <button class="btn" id="testWp">Test connection</button></div>
@@ -776,7 +777,7 @@
           <p class="muted" style="margin:0">Background job (reminders, AI queue) last ran: ${s.env.cron === 'never' ? '<strong style="color:var(--danger)">never — add the Cron Job (see README)</strong>' : esc(s.env.cron)}</p></div>
       </div>`;
     const ids = ['review_days', 'review_cc', 'email_from_name', 'ai_provider', 'gemini_model', 'groq_model', 'ai_prompt', 'image_model', 'image_style', 'wp_url', 'wp_user', 'wp_app_password', 'wp_layout', 'folder_template'];
-    const collect = () => Object.fromEntries([...ids.map((k) => [k, $('#' + k).value]), ['folder_sections', $('#folder_sections').checked ? '1' : '0'], ['ai_fallback', $('#ai_fallback').checked ? '1' : '0'], ['auto_assign_reviewers', $('#auto_assign_reviewers').checked ? '1' : '0'], ['cc_section_owners', $('#cc_section_owners').checked ? '1' : '0']]);
+    const collect = () => Object.fromEntries([...ids.map((k) => [k, $('#' + k).value]), ['wp_divi', $('#wp_divi').checked ? '1' : '0'], ['folder_sections', $('#folder_sections').checked ? '1' : '0'], ['ai_fallback', $('#ai_fallback').checked ? '1' : '0'], ['auto_assign_reviewers', $('#auto_assign_reviewers').checked ? '1' : '0'], ['cc_section_owners', $('#cc_section_owners').checked ? '1' : '0']]);
     $('#saveSet').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); toast('Settings saved'); settingsPage(); });
     $('#testMail').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); const r = await api('/settings/test-email', { method: 'POST', body: { to: $('#testTo').value } }); toast(`Test email sent${r.cc.length ? ` (CC ${r.cc.join(', ')})` : ''}`); });
     $$('[data-testai]').forEach((b) => { b.onclick = () => busy(b, async () => { await api('/settings', { method: 'PUT', body: collect() }); await api('/settings/test-ai', { method: 'POST', body: { provider: b.dataset.testai } }); toast(`${b.dataset.testai === 'groq' ? 'Groq' : 'Gemini'} is responding`); }); });

@@ -11,6 +11,7 @@ final class Wp
             'base' => rtrim($s['wp_url'], '/') . '/wp-json/wp/v2',
             'auth' => 'Authorization: Basic ' . base64_encode($s['wp_user'] . ':' . preg_replace('/\s+/', '', $s['wp_app_password'])),
             'layout' => $s['wp_layout'],
+            'divi' => ($s['wp_divi'] ?? '1') === '1',
             'site' => rtrim($s['wp_url'], '/'),
         ];
     }
@@ -127,6 +128,52 @@ final class Wp
         }
         if ($person) Db::exec('UPDATE people SET wp_user_id = ?, wp_site = ? WHERE id = ?', [$id, $cfg['site'], $person['id']]);
         return $id;
+    }
+
+    /**
+     * Builds the post as Divi Builder modules, as the earlier issues were made: a text module for each run of
+     * text, an image module for each photo (shown at its own size, never stretched), photos that sit together
+     * as a row of columns, captions as a small text module. The post then opens with "Edit With Divi".
+     */
+    public static function divi(string $html, string $title = ''): string
+    {
+        $v = '4.27.9';
+        $a = fn ($extra = '') => $extra . ' _builder_version="' . $v . '" _module_preset="default" global_colors_info="{}"';
+        $attr = fn ($x) => str_replace(['"', '[', ']'], ['&quot;', '&#91;', '&#93;'], html_entity_decode((string) $x, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $text = fn ($h) => trim($h) === '' ? '' : '[et_pb_text' . $a() . ']' . trim($h) . '[/et_pb_text]';
+        $image = function (string $tag, string $cap = '') use ($a, $attr, $title) {
+            preg_match('/\bsrc="([^"]*)"/', $tag, $src);
+            $out = '[et_pb_image src="' . $attr($src[1] ?? '') . '" alt="' . $attr($title) . '" title_text="' . $attr($title) . '" align="center"' . $a() . '][/et_pb_image]';
+            if ($cap !== '') $out .= '[et_pb_text' . $a(' text_font_size="14px" text_text_color="#666666" text_orientation="center"') . ']<p>' . $cap . '</p>[/et_pb_text]';
+            return $out;
+        };
+        $column = fn ($type, $inner) => '[et_pb_column type="' . $type . '"' . $a() . ']' . $inner . '[/et_pb_column]';
+        $row = fn ($structure, $cols) => '[et_pb_row' . ($structure ? ' column_structure="' . $structure . '"' : '') . $a() . ']' . $cols . '[/et_pb_row]';
+        $full = fn ($inner) => $row('', $column('4_4', $inner));
+
+        $html = str_replace('<p class="tml-lead">', '<p>', $html);
+        $parts = preg_split('/(<figure class="tml-gallery[^"]*">(?:<figure class="wp-block-image[^"]*">.*?<\/figure>)+<\/figure>|<figure class="wp-block-image[^"]*">.*?<\/figure>)/su', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+        $rows = [];
+        foreach ($parts as $part) {
+            if (str_starts_with($part, '<figure class="tml-gallery')) {
+                preg_match_all('/<figure class="wp-block-image[^"]*">(<img[^>]*>)(?:<figcaption[^>]*>(.*?)<\/figcaption>)?<\/figure>/su', $part, $f, PREG_SET_ORDER);
+                $imgs = array_map(fn ($x) => $image($x[1], $x[2] ?? ''), $f);
+                if (str_contains($f[0][0] ?? '', 'tml-span')) { $rows[] = $full(array_shift($imgs)); }
+                $per = count($imgs) % 3 === 0 ? 3 : 2;
+                foreach (array_chunk($imgs, $per) as $chunk) {
+                    $n = count($chunk);
+                    if ($n === 1) { $rows[] = $full($chunk[0]); continue; }
+                    $type = $n === 3 ? '1_3' : '1_2';
+                    $rows[] = $row(implode(',', array_fill(0, $n, $type)), implode('', array_map(fn ($i) => $column($type, $i), $chunk)));
+                }
+            } elseif (str_starts_with($part, '<figure class="wp-block-image')) {
+                preg_match('/(<img[^>]*>)(?:<figcaption[^>]*>(.*?)<\/figcaption>)?/su', $part, $m);
+                $rows[] = $full($image($m[1], $m[2] ?? ''));
+            } elseif (($t = $text($part)) !== '') {
+                $rows[] = $full($t);
+            }
+        }
+        return '[et_pb_section fb_built="1"' . $a() . ']' . implode('', $rows) . '[/et_pb_section]';
     }
 
     /**
@@ -437,7 +484,8 @@ final class Wp
         }
         $fid = (int) ($art['featured_file_id'] ?: ($ids[0] ?? 0));
         [$body, $layout] = self::layout($content, fn ($id) => isset($urls[$id]) ? [$urls[$id][1], $urls[$id][0], $urls[$id][2], $urls[$id][3]] : null, $prep['title'], $fid);
-        $body = self::classicMarkup($body);
+        $classic = self::classicMarkup($body);
+        $body = $cfg['divi'] ? self::divi($body, $prep['title']) : $classic;
 
         // 2) Featured image: always exactly 1200 x 600 (a separate crop, so inline photos keep full quality).
         $featured = 0;
@@ -455,7 +503,8 @@ final class Wp
 
         // 3) Category from the section, edition as tag, the rest as fields the templates read (tml-bridge plugin).
         $meta = [
-            '_et_pb_use_builder' => 'off', '_et_pb_page_layout' => $cfg['layout'], '_tml_article_id' => (string) $art['id'],
+            '_et_pb_use_builder' => $cfg['divi'] ? 'on' : 'off', '_et_pb_page_layout' => $cfg['layout'], '_et_pb_built_for_post_type' => 'post',
+            '_et_pb_old_content' => $cfg['divi'] ? $classic : '', '_tml_article_id' => (string) $art['id'],
             '_tml_subtitle' => $prep['subtitle'], '_tml_author' => $prep['author'], '_tml_author_role' => $prep['author_role'],
             '_tml_author_batch' => self::authorBatch($prep['author']), '_tml_edition' => (string) $art['edition_name'],
             '_tml_section' => (string) ($art['section_name'] ?? ''), '_tml_section_num' => $art['section_num'] ? sprintf('%02d', $art['section_num']) : '',

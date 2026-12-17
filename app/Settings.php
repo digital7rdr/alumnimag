@@ -26,6 +26,7 @@ final class Settings
             'wp_user' => (string) Config::get('WP_USER', ''),
             'wp_app_password' => (string) Config::get('WP_APP_PASSWORD', ''),
             'wp_layout' => 'et_full_width_page',
+            'wp_divi' => '1', // build posts as Divi modules (text, image, rows) so "Edit With Divi" works
             'crop_featured' => '1',
             'email_from_name' => 'The Missing Link Editorial',
             // One folder per line: "Folder name = stage". Lines without "= stage" are plain folders.

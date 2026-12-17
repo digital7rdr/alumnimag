@@ -142,7 +142,11 @@ the next send creates a new post on production and never overwrites a post there
   WordPress* shows the crop.
 - **Author** – the post belongs to a WordPress user with the author's name (found by name, or created as an
   "author" with the batch as bio and the LinkedIn link from People), so Divi's author box shows them, not admin.
-- **Photos in Divi** – each photo sits in the text flow at its own size (WordPress's "large" rendition at most,
+- **Divi Builder** (Settings > WordPress, on by default) – the post is built as Divi modules: a text module per run of
+  text, an image module per photo, photos that sit together as a row of columns, captions as a small text module.
+  It opens with *Edit With Divi* and shows "— Divi" in the post list, like the earlier issues. The classic HTML is kept
+  as the post's "old content" for *Use Default Editor*. With the setting off:
+- **Photos (classic)** – each photo sits in the text flow at its own size (WordPress's "large" rendition at most,
   never stretched or cropped), centred, captions as classic WordPress captions, side-by-side photos as a wrapping
   row. They can be moved in the Divi editor like any image. Nothing is added between the featured image and the text.
 - **Category** = the section (e.g. `03 Business, Entrepreneurship, & Innovation`), **tag** = the issue, **featured image** =

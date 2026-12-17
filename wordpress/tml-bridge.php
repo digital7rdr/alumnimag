@@ -3,7 +3,7 @@
  * Plugin Name: TML Dashboard Bridge
  * Description: Receives drafts from drive.readthemissinglink.net and fills the theme templates: real author byline, subtitle,
  *              edition, section, reading time, and per-section single templates.
- * Version: 2.3.0
+ * Version: 2.4.0
  * Author: Digital7
  *
  * Install: copy this file to wp-content/mu-plugins/tml-bridge.php (create the mu-plugins folder if needed),
@@ -22,12 +22,12 @@
 
 if (!defined('ABSPATH')) exit;
 if (defined('TML_BRIDGE_LOADED')) return; // installed both as must-use and normal plugin
-define('TML_BRIDGE_LOADED', '2.3.0');
+define('TML_BRIDGE_LOADED', '2.4.0');
 
 const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id', 'layout');
 
 add_action('init', function () {
-    $keys = array('_et_pb_use_builder', '_et_pb_page_layout');
+    $keys = array('_et_pb_use_builder', '_et_pb_page_layout', '_et_pb_built_for_post_type', '_et_pb_old_content');
     foreach (TML_FIELDS as $f) $keys[] = '_tml_' . $f;
     foreach ($keys as $key) {
         register_post_meta('post', $key, array(
