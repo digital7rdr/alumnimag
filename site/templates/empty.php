@@ -1,0 +1,1 @@
+<section class="wrap hero ed-hero"><div class="hero-txt"><span class="kick">The Missing Link</span><h1>Nothing published yet</h1><p class="lede">Articles appear here once an issue is marked visible in the dashboard and its articles are Compiled.</p></div></section>

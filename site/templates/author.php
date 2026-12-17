@@ -1,0 +1,3 @@
+<?php $e = [Site::class, 'e']; ?>
+<section class="wrap hero ed-hero"><div class="hero-txt"><nav class="crumbs" aria-label="Breadcrumb"><a href="/contributors">Contributors</a><span>/</span><span><?= $e($name) ?></span></nav><h1><?= $e($name) ?></h1><p class="lede"><?= $batch ? 'Batch ' . $e($batch) . ' · ' : '' ?><?= count($articles) ?> article<?= count($articles) === 1 ? '' : 's' ?><?= $linkedin ? ' · <a href="' . $e($linkedin) . '" rel="noopener">LinkedIn</a>' : '' ?></p></div></section>
+<section class="wrap block"><div class="cards"><?php foreach ($articles as $a) { $mode = 'card'; include __DIR__ . '/_card.php'; } ?></div></section>

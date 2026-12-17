@@ -181,3 +181,20 @@ ALUMNIMAG_ENV=/path/to/test.env php -S localhost:8080 -t public public/index.php
 
 `MAIL_TRANSPORT=log` writes emails to `STORAGE_DIR/tmp/mail.log` instead of sending them;
 `GEMINI_BASE_URL` can point at a mock server.
+
+
+## The public website (no WordPress)
+
+`site/` is the magazine's own website, served straight from this database: Home (current edition), edition table of
+contents, section pages, article pages, back issues, contributors, author pages, search and About. Articles show once
+they are **Compiled** or sent to WordPress; an issue can be hidden with `UPDATE editions SET site_visible = 0`.
+Photos are served at fixed sizes from the private storage folder (`/img/<id>/featured|card|thumb|full`, cached under
+`storage/tmp/site-cache`). The issue cover is any photo uploaded to the issue itself (Library > issue > upload, no
+article). Pages on a `dev.` or `staging.` host carry `noindex`.
+
+Publish it to a subdomain:
+
+1. hPanel > Domains > Subdomains: create `dev` (folder `domains/dev.readthemissinglink.net/public_html`).
+2. `cd ~/alumnimag && git pull && bash bin/deploy-site.sh` (pass another web folder as the first argument to publish
+   elsewhere, e.g. the main domain's `public_html` when WordPress is retired).
+3. Re-run `bin/deploy-site.sh` after every `git pull`, like `bin/deploy.sh` for the dashboard.

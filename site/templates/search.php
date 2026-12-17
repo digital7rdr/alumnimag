@@ -1,0 +1,3 @@
+<?php $e = [Site::class, 'e']; ?>
+<section class="wrap hero ed-hero"><div class="hero-txt"><span class="kick">Search</span><h1><?= $q !== '' ? 'Results for “' . $e($q) . '”' : 'Search the magazine' ?></h1><?php if ($q !== ''): ?><p class="lede"><?= count($hits) ?> article<?= count($hits) === 1 ? '' : 's' ?> found.</p><?php endif; ?></div></section>
+<section class="wrap block"><?php if ($hits): ?><div class="cards"><?php foreach ($hits as $a) { $mode = 'card'; include __DIR__ . '/_card.php'; } ?></div><?php elseif ($q !== ''): ?><p class="muted">Nothing matched. Try a shorter word, or an author's name.</p><?php endif; ?></section>

@@ -1,0 +1,1 @@
+<section class="wrap hero ed-hero"><div class="hero-txt"><span class="kick">404</span><h1>That page isn't here</h1><p class="lede">The link may be old, or the article may not be published yet. <a href="/">Go to the current edition</a> or <a href="/archive">browse the archive</a>.</p></div></section>
