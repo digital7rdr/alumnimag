@@ -1,16 +1,20 @@
 <?php $e = [Site::class, 'e']; $cover = Db::one("SELECT id FROM files WHERE edition_id = ? AND article_id IS NULL AND kind = 'image' ORDER BY id DESC LIMIT 1", [$edition['id']]); ?>
-<section class="wrap hero">
-  <div class="hero-txt">
-    <span class="kick">Current edition · <?= $e($edition['name']) ?></span>
-    <h1><?= $e($edition['name']) ?></h1>
-    <p class="lede">Stories, ideas and reflections from Karunyans around the world — and somewhere in them, the one missing link you were looking for.</p>
-    <?php if ($foreword && $foreword['excerpt']): ?><p class="intro"><?= $e($foreword['excerpt']) ?></p><?php endif; ?>
-    <div class="btns"><a class="btn" href="/edition/<?= $e($edition['slug']) ?>">Read this edition →</a><a class="btn ghost" href="/edition/<?= $e($edition['slug']) ?>#contents">Table of contents</a></div>
-    <div class="stats"><span><strong><?= count($sections) ?></strong>sections</span><span><strong><?= (int) $stats['articles'] ?></strong>articles</span><span><strong><?= (int) $stats['authors'] ?></strong>contributors</span></div>
+<section class="hero-band">
+  <div class="wrap hero">
+    <div class="hero-txt">
+      <span class="issue-chip"><span class="dot"></span>Current edition</span>
+      <h1><?= $e($edition['name']) ?></h1>
+      <p class="lede">Stories, ideas and reflections from Karunyans around the world — and somewhere in them, the one missing link you were looking for.</p>
+      <?php if ($foreword && $foreword['excerpt']): ?><p class="intro"><?= $e(mb_substr($foreword['excerpt'], 0, 220)) ?></p><?php endif; ?>
+      <div class="btns"><a class="btn light" href="/edition/<?= $e($edition['slug']) ?>">Read this edition <span aria-hidden="true">→</span></a><a class="btn ghost-l" href="/edition/<?= $e($edition['slug']) ?>#contents">Table of contents</a></div>
+      <div class="stats"><span><strong><?= count($sections) ?></strong>sections</span><span><strong><?= (int) $stats['articles'] ?></strong>articles</span><span><strong><?= (int) $stats['authors'] ?></strong>contributors</span></div>
+    </div>
+    <div class="hero-cover">
+      <?php if ($cover): ?><img src="/img/<?= (int) $cover['id'] ?>/full" alt="<?= $e($edition['name']) ?> cover">
+      <?php else: ?><div class="cover-ph"><span class="cp-brand">The Missing Link</span><span class="cp-name"><?= $e(str_replace(' ', "\n", $edition['name'])) ?></span><span class="cp-foot">Of, by and for the alumni of Karunya</span></div><?php endif; ?>
+    </div>
   </div>
-  <div class="hero-cover"><?php if ($cover): ?><img src="/img/<?= (int) $cover['id'] ?>/full" alt="<?= $e($edition['name']) ?> cover"><?php else: ?><div class="cover-ph"><span><?= $e($edition['name']) ?></span></div><?php endif; ?></div>
 </section>
-
 <?php if ($foreword): ?>
 <section class="wrap"><a class="note" href="<?= $e($foreword['url']) ?>">
   <span class="note-av"><?= $e(mb_strtoupper(mb_substr(preg_replace('/^(dr|mr|mrs|ms|prof|rev|fr)\.?\s+/i', '', $foreword['author'] ?: 'E'), 0, 1))) ?></span>
@@ -21,7 +25,7 @@
 <section class="wrap block">
   <div class="block-h"><div><span class="kick">In this edition</span><h2><?= count($sections) ?> sections, one community</h2></div><a class="more-l" href="/edition/<?= $e($edition['slug']) ?>#contents">Full table of contents</a></div>
   <div class="tiles">
-    <?php foreach ($sections as $s): ?><a class="tile" href="<?= $e($s['url']) ?>"><span class="tile-n" style="background:<?= $e($s['color']) ?>"><?= sprintf('%02d', $s['num']) ?></span><span><span class="t"><?= $e($s['name']) ?></span><span class="c"><?= $s['n'] ?> article<?= $s['n'] === 1 ? '' : 's' ?></span></span></a><?php endforeach; ?>
+    <?php foreach ($sections as $s): ?><a class="tile" href="<?= $e($s['url']) ?>" style="--c:<?= $e($s['color']) ?>"><span class="tile-w" aria-hidden="true"><?= sprintf('%02d', $s['num']) ?></span><span class="tile-n"><?= sprintf('%02d', $s['num']) ?></span><span class="tile-b"><span class="t"><?= $e($s['name']) ?></span><span class="c"><?= $s['n'] ?> article<?= $s['n'] === 1 ? '' : 's' ?> <span class="arr">→</span></span></span></a><?php endforeach; ?>
   </div>
 </section>
 

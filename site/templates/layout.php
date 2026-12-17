@@ -13,6 +13,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body class="tpl-<?= $e($template) ?>">
+<div class="accent-line" aria-hidden="true"></div>
 <a class="skip" href="#main">Skip to content</a>
 <div class="topbar"><div class="wrap"><span>Of, by and for the alumni of Karunya · Inform, Illuminate &amp; Initiate</span><span class="topbar-right"><?php if ($nav): ?><span>Current edition · <?= $e($nav['name']) ?></span><?php endif; ?><a href="/#subscribe">Subscribe</a></span></div></div>
 <header class="head"><div class="wrap head-in">
@@ -31,5 +32,6 @@
   <div class="foot-col"><span>About</span><a href="/about">About us</a><a href="/about#vision">Vision &amp; mission</a><a href="/about#team">Editorial team</a></div>
   <div class="foot-col"><span>Take part</span><a href="<?= $e(Site::submitUrl()) ?>" rel="noopener">Submit an article</a><a href="mailto:alumnikarunya@gmail.com">Share feedback</a><a href="/#subscribe">Subscribe</a></div>
 </div><div class="foot-base"><div class="wrap"><span>© <?= date('Y') ?> The Missing Link · Inform, Illuminate &amp; Initiate</span><span><a href="/about#privacy">Privacy</a> <a href="/about#terms">Terms</a> <a href="/about#disclaimer">Disclaimer</a></span></div></div></footer>
+<script>(function(){if(!("IntersectionObserver" in window))return;var o=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");o.unobserve(e.target)}})},{rootMargin:"0px 0px -8% 0px"});document.querySelectorAll(".tile,.card-art,.list-art,.cover,.person,.note,.cta,.hero-art,.row-art").forEach(function(el){el.classList.add("rv");o.observe(el)})})();</script>
 </body>
 </html>
