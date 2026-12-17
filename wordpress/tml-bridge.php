@@ -3,7 +3,7 @@
  * Plugin Name: TML Dashboard Bridge
  * Description: Receives drafts from drive.readthemissinglink.net and fills the theme templates: real author byline, subtitle,
  *              edition, section, reading time, and per-section single templates.
- * Version: 2.2.0
+ * Version: 2.3.0
  * Author: Digital7
  *
  * Install: copy this file to wp-content/mu-plugins/tml-bridge.php (create the mu-plugins folder if needed),
@@ -22,7 +22,7 @@
 
 if (!defined('ABSPATH')) exit;
 if (defined('TML_BRIDGE_LOADED')) return; // installed both as must-use and normal plugin
-define('TML_BRIDGE_LOADED', '2.2.0');
+define('TML_BRIDGE_LOADED', '2.3.0');
 
 const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id', 'layout');
 
@@ -84,8 +84,11 @@ add_filter('author_link', function ($link, $author_id) {
     return (!is_admin() && in_the_loop() && tml_field('author') !== '') ? get_permalink() : $link;
 }, 10, 2);
 
-// Themes that do not call tml_subtitle()/tml_byline(): put them above the text on the single article page.
+// Optional: themes that do not call tml_subtitle()/tml_byline() can show them above the text with
+//   add_filter('tml_inject_header', '__return_true');
+// Off by default so Divi posts look like the earlier issues (nothing between the featured image and the text).
 add_filter('the_content', function ($content) {
+    if (!apply_filters('tml_inject_header', false)) return $content;
     if (!is_singular('post') || !in_the_loop() || !is_main_query()) return $content;
     if (!empty($GLOBALS['tml_header_done'][get_the_ID()])) return $content;
     ob_start();

@@ -56,6 +56,15 @@ $c = Wp::cropTo((function () { $i = imagecreatetruecolor(500, 900); ob_start(); 
 $sz = getimagesizefromstring($c);
 t('WP featured image is exactly 1200 x 600 (even from a small portrait photo)', $sz[0] === 1200 && $sz[1] === 600);
 
+// Classic (Divi) markup: photos at their own size, never stretched; captions classic; galleries a wrapping row
+$img = fn ($id) => ["https://x.test/$id.jpg", 100 + $id, 640, 480];
+[$h] = Wp::layout('<p>Intro text that is long enough to be the lead paragraph of this article, really.</p><p><img data-file-id="6"></p><p><em>Cap</em></p><p>Between.</p><p><img data-file-id="7"></p><p>More.</p><p><img data-file-id="8"><img data-file-id="9"></p>', $img, 'T');
+$c = Wp::classicMarkup($h);
+t('WP classic: lone photo is a centred paragraph at natural width', str_contains($c, '<p style="text-align:center"><img class="aligncenter size-large wp-image-107" style="max-width:100%;height:auto;width:640px;" src="https://x.test/7.jpg" alt="T" width="640" height="480"></p>'));
+t('WP classic: caption becomes a classic WordPress caption', str_contains($c, '<div class="wp-caption aligncenter" style="max-width:640px;') && str_contains($c, '<p class="wp-caption-text">Cap</p>'));
+t('WP classic: two photos together become a wrapping row, not a cropped grid', str_contains($c, 'class="tml-row"') && !str_contains($c, 'tml-gallery') && substr_count($c, 'flex:1 1 280px') === 2);
+t('WP classic: no lead class, no block figures left', !str_contains($c, 'tml-lead') && !str_contains($c, '<figure'));
+
 // Photo tokens: the AI can never lose a photo
 $tok = Html::imagesToTokens('<p>x</p><p>' . Html::imgTag(5) . '</p><figure>' . Html::imgTag(7) . '<figcaption>c</figcaption></figure>');
 t('photos become tokens', count(array_intersect($tok['ids'], [5, 7])) === 2 && str_contains($tok['html'], '[[IMG:5]]') && str_contains($tok['html'], '<p>[[IMG:7]]</p>'));

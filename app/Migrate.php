@@ -213,6 +213,10 @@ SQL,
         self::addColumn('editions', 'wp_toc_site', 'VARCHAR(255) NULL');
         self::addColumn('editions', 'wp_toc_link', 'VARCHAR(500) NULL');
         self::addColumn('editions', 'site_visible', 'TINYINT(1) NOT NULL DEFAULT 1'); // shown on the public website
+        self::addColumn('files', 'wp_width', 'INT NULL');
+        self::addColumn('files', 'wp_height', 'INT NULL');
+        self::addColumn('people', 'wp_user_id', 'INT NULL');
+        self::addColumn('people', 'wp_site', 'VARCHAR(255) NULL');
         // Posts sent before the site was recorded belong to the site configured now.
         Db::exec("UPDATE articles SET wp_site = TRIM(TRAILING '/' FROM (SELECT v FROM settings WHERE k = 'wp_url')) WHERE wp_post_id IS NOT NULL AND wp_site IS NULL AND EXISTS (SELECT 1 FROM settings WHERE k = 'wp_url' AND v <> '')");
         $len = Db::val("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'files' AND COLUMN_NAME = 'stored_name'");

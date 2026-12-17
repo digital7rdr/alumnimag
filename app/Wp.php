@@ -83,6 +83,87 @@ final class Wp
         return empty($art['section_id']) && preg_match("/^\s*(foreword|editorial|editor'?s? note|from the editor)/i", (string) $art['title']) === 1;
     }
 
+    /**
+     * The WordPress user for an article's author (so the post is theirs, not the admin's), found by name or
+     * created as an "author" with the batch as bio and the LinkedIn link from People. Returns 0 when not possible.
+     */
+    public static function authorUser(array $cfg, string $name, string $batch = '', string $role = ''): int
+    {
+        $name = trim($name);
+        if ($name === '') return 0;
+        $person = null;
+        try { $person = People::matchName($name); } catch (Throwable $e) { $person = null; }
+        if ($person && !People::sameName($person['name'], $name)) $person = null;
+        if ($person && !empty($person['wp_user_id']) && ($person['wp_site'] ?? '') === $cfg['site']) return (int) $person['wp_user_id'];
+        $norm = fn ($x) => People::norm(self::decode((string) $x));
+        try {
+            $found = self::call($cfg, 'GET', '/users?context=edit&per_page=50&search=' . rawurlencode($name));
+        } catch (WpError $e) {
+            return 0; // no permission to see users: keep the admin as author
+        }
+        $id = 0;
+        foreach ((array) $found as $u) {
+            if ($norm($u['name'] ?? '') === $norm($name) || People::sameName(self::decode((string) ($u['name'] ?? '')), $name)) { $id = (int) $u['id']; break; }
+        }
+        $desc = trim($batch . ($role !== '' ? ($batch !== '' ? ' · ' : '') . $role : ''));
+        if (!$id) {
+            $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name) ?: $name)), '-') ?: 'author';
+            $email = $person['email'] ?? '';
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) $email = $slug . '@alumni.' . preg_replace('#^https?://(www\.)?#', '', $cfg['site']);
+            $parts = preg_split('/\s+/', $name);
+            $payload = ['username' => $slug, 'name' => $name, 'first_name' => $parts[0], 'last_name' => implode(' ', array_slice($parts, 1)), 'email' => $email,
+                'password' => bin2hex(random_bytes(16)), 'roles' => ['author'], 'description' => $desc, 'url' => (string) ($person['linkedin'] ?? '')];
+            try {
+                $id = (int) self::call($cfg, 'POST', '/users', $payload)['id'];
+            } catch (WpError $e) {
+                if ($e->wpCode === 'existing_user_login' || $e->wpCode === 'existing_user_email') {
+                    $again = self::call($cfg, 'GET', '/users?context=edit&per_page=50&search=' . rawurlencode($e->wpCode === 'existing_user_email' ? $email : $slug));
+                    foreach ((array) $again as $u) if (($u['username'] ?? '') === $slug || strcasecmp((string) ($u['email'] ?? ''), $email) === 0) { $id = (int) $u['id']; break; }
+                }
+                if (!$id) { Activity::log(null, null, null, 'wp_author', "Could not create WordPress user for $name: " . $e->getMessage()); return 0; }
+            }
+        } elseif ($desc !== '') {
+            try { self::call($cfg, 'POST', '/users/' . $id, ['description' => $desc] + (!empty($person['linkedin']) ? ['url' => $person['linkedin']] : [])); } catch (Throwable $e) { /* fine */ }
+        }
+        if ($person) Db::exec('UPDATE people SET wp_user_id = ?, wp_site = ? WHERE id = ?', [$id, $cfg['site'], $person['id']]);
+        return $id;
+    }
+
+    /**
+     * Turns the layout() markup into what older issues use in Divi: each photo in the text flow at its own size
+     * (never stretched or cropped, so nothing looks pixelated), centred, with captions as classic WordPress
+     * captions, and side-by-side photos as a wrapping row. Everything is inline-styled so it needs no plugin.
+     */
+    public static function classicMarkup(string $html): string
+    {
+        $img = function (string $tag, string $extraStyle = '') {
+            preg_match('/\bwidth="(\d+)"/', $tag, $w); preg_match('/\bheight="(\d+)"/', $tag, $h);
+            preg_match('/\bwp-image-(\d+)/', $tag, $id);
+            $tag = preg_replace('/\s(?:class|style|loading)="[^"]*"/', '', $tag);
+            $cls = 'aligncenter size-large' . (isset($id[1]) ? ' wp-image-' . $id[1] : '');
+            $style = 'max-width:100%;height:auto;' . ($w ? 'width:' . (int) $w[1] . 'px;' : '') . $extraStyle;
+            return preg_replace('/^<img\b/', '<img class="' . $cls . '" style="' . $style . '"', $tag);
+        };
+        // Galleries -> a wrapping row of photos at their own sizes.
+        $html = preg_replace_callback('/<figure class="tml-gallery[^"]*">((?:<figure class="wp-block-image[^"]*">.*?<\/figure>)+)<\/figure>/su', function ($m) use ($img) {
+            preg_match_all('/<figure class="wp-block-image[^"]*">(<img[^>]*>)(?:<figcaption[^>]*>(.*?)<\/figcaption>)?<\/figure>/su', $m[1], $f, PREG_SET_ORDER);
+            $out = '<div class="tml-row" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:flex-start;margin:0 0 1.5em">';
+            foreach ($f as $x) {
+                $out .= '<div style="flex:1 1 280px;max-width:100%;text-align:center">' . $img($x[1], 'margin:0 auto;')
+                    . (isset($x[2]) && $x[2] !== '' ? '<p class="wp-caption-text" style="font-size:.9em;color:#666;margin:6px 0 0">' . $x[2] . '</p>' : '') . '</div>';
+            }
+            return $out . '</div>';
+        }, $html);
+        // Photos with a caption -> classic WordPress caption; without -> a centred paragraph.
+        $html = preg_replace_callback('/<figure class="wp-block-image[^"]*">(<img[^>]*>)<figcaption[^>]*>(.*?)<\/figcaption><\/figure>/su', function ($m) use ($img) {
+            preg_match('/\bwidth="(\d+)"/', $m[1], $w);
+            return '<div class="wp-caption aligncenter" style="max-width:' . ($w ? (int) $w[1] : 1080) . 'px;width:100%;margin:0 auto 1.5em">' . $img($m[1]) . '<p class="wp-caption-text">' . $m[2] . '</p></div>';
+        }, $html);
+        $html = preg_replace_callback('/<figure class="wp-block-image[^"]*">(<img[^>]*>)<\/figure>/su', fn ($m) => '<p style="text-align:center">' . $img($m[1]) . '</p>', $html);
+        // The lead paragraph is a dashboard/site idea; Divi has its own look.
+        return str_replace(['<p class="tml-lead">', ' class="wp-block-quote"'], ['<p>', ''], $html);
+    }
+
     private static function upload(array $cfg, string $data, string $filename, string $mime, string $title): array
     {
         $media = self::call($cfg, 'POST', '/media', null, $data, [
@@ -222,7 +303,8 @@ final class Wp
             $r = $img((int) $m[1]);
             if (!$r) return '';
             $photos++;
-            return '<img src="' . Html::e($r[0]) . '" alt="' . $alt . '"' . ($r[1] ? ' class="wp-image-' . (int) $r[1] . '"' : '') . ' loading="lazy">';
+            $dims = !empty($r[2]) && !empty($r[3]) ? ' width="' . (int) $r[2] . '" height="' . (int) $r[3] . '"' : '';
+            return '<img src="' . Html::e($r[0]) . '" alt="' . $alt . '"' . $dims . ($r[1] ? ' class="wp-image-' . (int) $r[1] . '"' : '') . ' loading="lazy">';
         }, $html);
         $fig = fn ($imgTag, $cap = '') => '<figure class="wp-block-image size-large">' . $imgTag . ($cap !== '' ? '<figcaption class="wp-element-caption">' . $cap . '</figcaption>' : '') . '</figure>';
         $html = preg_replace_callback('/<p>\s*(<img[^>]+>)\s*<\/p>\s*<p>\s*<em>([^<]{1,220})<\/em>\s*<\/p>/u', fn ($m) => $fig($m[1], $m[2]), $html);
@@ -344,13 +426,18 @@ final class Wp
         foreach ($ids as $id) {
             $f = Db::one('SELECT * FROM files WHERE id = ? AND article_id = ?', [$id, $articleId]);
             if (!$f) continue;
-            if ($f['wp_media_id'] && $f['wp_url']) { $urls[$id] = [(int) $f['wp_media_id'], $f['wp_url']]; continue; }
+            if ($f['wp_media_id'] && $f['wp_url']) { $urls[$id] = [(int) $f['wp_media_id'], $f['wp_url'], (int) $f['wp_width'], (int) $f['wp_height']]; continue; }
             $media = self::upload($cfg, Storage::read($f['stored_name']), $f['original_name'], $f['mime'], $prep['title']);
-            Db::exec('UPDATE files SET wp_media_id = ?, wp_url = ? WHERE id = ?', [$media['id'], $media['source_url'], $id]);
-            $urls[$id] = [(int) $media['id'], $media['source_url']];
+            // Use WordPress's "large" rendition (at most 1024 px wide) when the original is bigger; keep the size with it.
+            $d = $media['media_details'] ?? [];
+            $src = $media['source_url']; $w = (int) ($d['width'] ?? 0); $h = (int) ($d['height'] ?? 0);
+            if (!empty($d['sizes']['large']['source_url']) && $w > 1080) { $src = $d['sizes']['large']['source_url']; $w = (int) $d['sizes']['large']['width']; $h = (int) $d['sizes']['large']['height']; }
+            Db::exec('UPDATE files SET wp_media_id = ?, wp_url = ?, wp_width = ?, wp_height = ? WHERE id = ?', [$media['id'], $src, $w ?: null, $h ?: null, $id]);
+            $urls[$id] = [(int) $media['id'], $src, $w, $h];
         }
         $fid = (int) ($art['featured_file_id'] ?: ($ids[0] ?? 0));
-        [$body, $layout] = self::layout($content, fn ($id) => isset($urls[$id]) ? [$urls[$id][1], $urls[$id][0]] : null, $prep['title'], $fid);
+        [$body, $layout] = self::layout($content, fn ($id) => isset($urls[$id]) ? [$urls[$id][1], $urls[$id][0], $urls[$id][2], $urls[$id][3]] : null, $prep['title'], $fid);
+        $body = self::classicMarkup($body);
 
         // 2) Featured image: always exactly 1200 x 600 (a separate crop, so inline photos keep full quality).
         $featured = 0;
@@ -391,6 +478,8 @@ final class Wp
             'meta' => $meta,
         ];
         if ($featured) $payload['featured_media'] = $featured;
+        $authorId = self::authorUser($cfg, $prep['author'], self::authorBatch($prep['author']), $prep['author_role']);
+        if ($authorId) $payload['author'] = $authorId;
 
         // 4) Update the existing draft if it still exists; otherwise create a new one.
         $post = null;
