@@ -130,6 +130,12 @@ final class Wp
         return $id;
     }
 
+    /** 4-byte characters (emoji) as HTML entities, as WordPress does for post content; some postmeta tables reject them. */
+    public static function encodeEmoji(string $s): string
+    {
+        return preg_replace_callback('/[\x{10000}-\x{10FFFF}]/u', fn ($m) => '&#x' . dechex(mb_ord($m[0], 'UTF-8')) . ';', $s) ?? $s;
+    }
+
     /**
      * Builds the post as Divi Builder modules, as the earlier issues were made: a text module for each run of
      * text, an image module for each photo (shown at its own size, never stretched), photos that sit together
@@ -504,12 +510,13 @@ final class Wp
         // 3) Category from the section, edition as tag, the rest as fields the templates read (tml-bridge plugin).
         $meta = [
             '_et_pb_use_builder' => $cfg['divi'] ? 'on' : 'off', '_et_pb_page_layout' => $cfg['layout'], '_et_pb_built_for_post_type' => 'post',
-            '_et_pb_old_content' => $cfg['divi'] ? $classic : '', '_tml_article_id' => (string) $art['id'],
+            '_et_pb_old_content' => $cfg['divi'] ? self::encodeEmoji($classic) : '', '_tml_article_id' => (string) $art['id'],
             '_tml_subtitle' => $prep['subtitle'], '_tml_author' => $prep['author'], '_tml_author_role' => $prep['author_role'],
             '_tml_author_batch' => self::authorBatch($prep['author']), '_tml_edition' => (string) $art['edition_name'],
             '_tml_section' => (string) ($art['section_name'] ?? ''), '_tml_section_num' => $art['section_num'] ? sprintf('%02d', $art['section_num']) : '',
             '_tml_reading_time' => (string) $prep['reading_minutes'], '_tml_layout' => $layout,
         ];
+        $meta = array_map(fn ($v) => self::encodeEmoji((string) $v), $meta);
         // Section category plus the issue's own sub-category ("Vox Populi November, 2026"), as the site files posts.
         $sectionCat = $art['wp_category'] ?: (self::isForeword($art) ? '00 Foreword' : null);
         $cats = [];
@@ -533,10 +540,21 @@ final class Wp
         // 4) Update the existing draft if it still exists; otherwise create a new one.
         $post = null;
         $bridge = true;
-        $send = function (string $path, array $data) use ($cfg, &$bridge) {
+        $send = function (string $path, array $data) use ($cfg, &$bridge, $art) {
             try {
                 return self::call($cfg, 'POST', $path, $data);
             } catch (WpError $e) {
+                if ($e->getCode() === 500 && preg_match('/meta value of (\S+) in database/i', $e->getMessage(), $m)) {
+                    // WordPress saved the post but could not store one field (e.g. characters its postmeta table rejects).
+                    // The post exists now even when we were creating it, so find it and send the rest without that field.
+                    unset($data['meta'][$m[1]]);
+                    if ($path === '/posts') {
+                        foreach (self::call($cfg, 'GET', '/posts?context=edit&status=draft&per_page=10&search=' . rawurlencode($data['title'])) ?: [] as $cand) {
+                            if (($cand['meta']['_tml_article_id'] ?? '') === (string) $art['id']) { $path = '/posts/' . $cand['id']; break; }
+                        }
+                    }
+                    return self::call($cfg, 'POST', $path, $data);
+                }
                 if ($e->getCode() !== 400 || stripos($e->getMessage(), 'meta') === false) throw $e;
                 $bridge = false; // bridge plugin not installed: send without the extra fields
                 unset($data['meta']);
