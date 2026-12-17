@@ -555,11 +555,22 @@ final class Wp
         }
         if (!$post) $post = $send('/posts', $payload);
 
+        // Read the post back: did WordPress keep the fields and the Divi flag? (Silently dropped when the bridge plugin is missing/old.)
+        $warning = '';
+        try {
+            $back = self::call($cfg, 'GET', '/posts/' . $post['id'] . '?context=edit&_fields=meta');
+            $meta = $back['meta'] ?? [];
+            if (!$bridge || ($meta['_tml_article_id'] ?? '') !== (string) $art['id']) {
+                $warning = 'WordPress did not keep the article fields: the TML Bridge plugin is not active on ' . $cfg['site'] . '.';
+            } elseif ($cfg['divi'] && ($meta['_et_pb_use_builder'] ?? '') !== 'on') {
+                $warning = 'WordPress did not keep the Divi flag: the TML Bridge plugin on ' . $cfg['site'] . ' is older than 2.4.0 (check for an old copy in wp-content/mu-plugins).';
+            }
+        } catch (WpError $e) { /* verification only */ }
         Db::exec("UPDATE articles a SET a.status = 'published', a.wp_post_id = ?, a.wp_link = ?, a.published_at = NOW(), a.wp_synced_at = NOW(), a.wp_synced_hash = ?, a.wp_site = ? WHERE a.id = ?", [$post['id'], $post['link'] ?? null, $art['wp_hash_now'], $cfg['site'], $articleId]);
         Folders::afterStageChange($articleId);
-        Activity::log($articleId, (int) $art['edition_id'], $userId, 'wp_draft', "Post {$post['id']} (" . count($ids) . ' images)' . ($bridge ? '' : ' - bridge plugin missing, fields not saved'));
+        Activity::log($articleId, (int) $art['edition_id'], $userId, 'wp_draft', "Post {$post['id']} (" . count($ids) . ' images' . ($cfg['divi'] ? ', Divi' : '') . ')' . ($warning ? ' - ' . $warning : ''));
         return ['postId' => $post['id'], 'editUrl' => $cfg['site'] . '/wp-admin/post.php?post=' . $post['id'] . '&action=edit',
-            'images' => count($ids), 'bridge' => $bridge, 'author' => $prep['author'], 'subtitle' => $prep['subtitle']];
+            'images' => count($ids), 'bridge' => $bridge, 'author' => $prep['author'], 'subtitle' => $prep['subtitle'], 'warning' => $warning];
     }
 
     /** The articles "Send to WordPress" would send: every Compiled one, plus sent drafts edited since. */
@@ -702,8 +713,11 @@ final class Wp
 
     public static function test(): array
     {
-        $me = self::call(self::cfg(), 'GET', '/users/me?context=edit');
-        return ['name' => $me['name'] ?? '', 'roles' => $me['roles'] ?? []];
+        $cfg = self::cfg();
+        $me = self::call($cfg, 'GET', '/users/me?context=edit');
+        $info = null;
+        try { $info = self::call($cfg + ['base' => $cfg['site'] . '/wp-json/tml/v1'], 'GET', '/info'); } catch (WpError $e) { /* bridge missing or old */ }
+        return ['name' => $me['name'] ?? '', 'roles' => $me['roles'] ?? [], 'bridge' => $info['bridge'] ?? null, 'divi' => $info['divi'] ?? null, 'theme' => $info['theme'] ?? null, 'bridgeFile' => $info['file'] ?? null];
     }
 }
 

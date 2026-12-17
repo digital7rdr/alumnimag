@@ -307,7 +307,7 @@
             let li;
             try {
               const r = await api(`/articles/${x.id}/publish`, { method: 'POST' });
-              sent.push(x); li = `<li>✓ ${esc(x.title)} · post #${r.postId}</li>`;
+              sent.push(x); li = `<li>✓ ${esc(x.title)} · post #${r.postId}${r.warning ? `<div style="color:#b45309">⚠ ${esc(r.warning)}</div>` : ''}</li>`;
             } catch (e) {
               failed.push(x); li = `<li style="color:#b91c1c">✗ ${esc(x.title)}: ${esc(e.message)}</li>`;
             }
@@ -640,7 +640,7 @@
       publish: async () => {
         if (dirty) await save(true);
         const r = await api(`/articles/${id}/publish`, { method: 'POST' });
-        toast(r.bridge ? `WordPress draft #${r.postId} ready with ${r.images} photo(s)` : `Draft #${r.postId} sent, but subtitle and author were not saved: install the TML bridge plugin in WordPress (see README)`, !r.bridge);
+        toast(r.warning ? `Draft #${r.postId} sent, but: ${r.warning}` : `WordPress draft #${r.postId} ready with ${r.images} photo(s)`, !!r.warning);
         window.open(r.editUrl, '_blank');
       },
       unpublish: async () => {
@@ -781,7 +781,9 @@
     $('#saveSet').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); toast('Settings saved'); settingsPage(); });
     $('#testMail').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); const r = await api('/settings/test-email', { method: 'POST', body: { to: $('#testTo').value } }); toast(`Test email sent${r.cc.length ? ` (CC ${r.cc.join(', ')})` : ''}`); });
     $$('[data-testai]').forEach((b) => { b.onclick = () => busy(b, async () => { await api('/settings', { method: 'PUT', body: collect() }); await api('/settings/test-ai', { method: 'POST', body: { provider: b.dataset.testai } }); toast(`${b.dataset.testai === 'groq' ? 'Groq' : 'Gemini'} is responding`); }); });
-    $('#testWp').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); const r = await api('/settings/test-wp', { method: 'POST' }); toast(`Connected to WordPress as ${r.name}`); });
+    $('#testWp').onclick = (e) => busy(e.target, async () => { await api('/settings', { method: 'PUT', body: collect() }); const r = await api('/settings/test-wp', { method: 'POST' });
+      const bridge = r.bridge ? `TML Bridge ${r.bridge}${r.divi ? `, Divi ${r.divi}` : ', Divi not found'}${r.theme ? `, theme ${r.theme}` : ''}` : 'TML Bridge plugin not active or older than 2.4.1 — fields and the Divi flag will not be saved';
+      toast(`Connected to WordPress as ${r.name} · ${bridge}`, !r.bridge); });
   }
 
   // ---------- People & section reviewers ----------

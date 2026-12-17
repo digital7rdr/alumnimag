@@ -3,7 +3,7 @@
  * Plugin Name: TML Dashboard Bridge
  * Description: Receives drafts from drive.readthemissinglink.net and fills the theme templates: real author byline, subtitle,
  *              edition, section, reading time, and per-section single templates.
- * Version: 2.4.0
+ * Version: 2.4.1
  * Author: Digital7
  *
  * Install: copy this file to wp-content/mu-plugins/tml-bridge.php (create the mu-plugins folder if needed),
@@ -22,9 +22,26 @@
 
 if (!defined('ABSPATH')) exit;
 if (defined('TML_BRIDGE_LOADED')) return; // installed both as must-use and normal plugin
-define('TML_BRIDGE_LOADED', '2.4.0');
+define('TML_BRIDGE_LOADED', '2.4.1');
 
 const TML_FIELDS = array('subtitle', 'author', 'author_role', 'author_batch', 'edition', 'section', 'section_num', 'reading_time', 'article_id', 'layout');
+
+// Lets the dashboard check that this plugin is active and which Divi it talks to: GET /wp-json/tml/v1/info
+add_action('rest_api_init', function () {
+    register_rest_route('tml/v1', '/info', array(
+        'methods'             => 'GET',
+        'permission_callback' => function () { return current_user_can('edit_posts'); },
+        'callback'            => function () {
+            $theme = wp_get_theme();
+            return array(
+                'bridge' => TML_BRIDGE_LOADED,
+                'divi'   => defined('ET_BUILDER_VERSION') ? ET_BUILDER_VERSION : null,
+                'theme'  => $theme->get('Name') . ' ' . $theme->get('Version'),
+                'file'   => str_replace(ABSPATH, '', __FILE__),
+            );
+        },
+    ));
+});
 
 add_action('init', function () {
     $keys = array('_et_pb_use_builder', '_et_pb_page_layout', '_et_pb_built_for_post_type', '_et_pb_old_content');
